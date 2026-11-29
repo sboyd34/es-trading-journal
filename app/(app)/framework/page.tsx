@@ -1,9 +1,45 @@
 import { ScrollText, AlertTriangle, Lightbulb, ShieldCheck } from 'lucide-react'
+import { ATR_PLAN, atrSizing, planFor } from '@/lib/apex-config'
 
 // Static reference page — the Apex Trader Funding Unified Trading Framework.
 // Single source of truth for 25K, 50K and 300K account rules (Eval & PA identical).
 // Risk numbers follow trading_plan_apex_50k.pdf (Apex LEGACY evals) and mirror
-// TRADING_PLAN in lib/apex-config.ts — change both together.
+// TRADING_PLAN in lib/apex-config.ts — change both together. The bracket is
+// ATR_PLAN (adopted 2026-11-29); AtrBracket computes its rows from it.
+
+// One account's ATR bracket at sample 5m ATRs, computed from ATR_PLAN.
+function AtrBracket({ size }: { size: number }) {
+  const max = planFor(size).riskPerTrade.max
+  return (
+    <>
+      <BracketTable
+        cols={['Stop', 'T1 / T2', 'Contracts']}
+        rows={[4, 6, 8, 12, 18].map((atr) => {
+          const s = atrSizing(size, atr)
+          return {
+            label: `5m ATR ${atr}`,
+            values: [
+              `-${s.stopTicks}t`,
+              `+${s.t1Ticks}t / +${s.t2Ticks}t`,
+              s.mes === 0 ? 'SKIP' : `${s.mes} MES${s.es > 0 ? ` or ${s.es} ES` : ''}`,
+            ],
+          }
+        })}
+      />
+      <p className="text-xs text-gray-500 dark:text-gray-400 mt-3 leading-relaxed">
+        Stop = {ATR_PLAN.stopAtrMult}× the 5m ATR ({ATR_PLAN.atrLength}-bar Wilder), rounded up to the tick. Contracts =
+        ${max} ÷ (stop × $/pt), rounded down; 0 = SKIP. 2+ contracts: half at T1, the rest at T2, stop to breakeven
+        when T1 fills. 1 contract: target T2, breakeven at +1R.
+      </p>
+      <div className="mt-4">
+        <Callout icon={Lightbulb} tone="tip">
+          Read the size off ES_ATR_Levels (or the Position Sizer) before entry. The ticks change with ATR — set the
+          bracket from the label, never from memory.
+        </Callout>
+      </div>
+    </>
+  )
+}
 
 function SectionCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -113,7 +149,8 @@ const KILL_SWITCH_BASE = (target: string, loss: string) => [
   'Three losers or the hard dollar stop → stop trading, day is done (that is the daily max)',
   'No re-entries after a max-loss morning — walk away',
   'Never increase size to catch up after a red day',
-  'Take profit at the fixed target — no runners (the trail counts open profit)',
+  'Take profit at T1 / T2 — no runners (the trail counts open profit)',
+  'Stop = the ATR stop, set before entry. Never tighter, never widened. SKIP when 1 contract doesn’t fit',
   '10-minute mandatory cooldown after every loss',
   'No trades during FOMC, CPI, NFP or any major scheduled news events',
   'Never widen a stop loss — ever',
@@ -173,9 +210,9 @@ export default function FrameworkPage() {
               <KVTable
                 rows={[
                   ['Per-Trade Risk (1:2 reward)', '$60–$75'],
-                  ['Default (always)', '/MES — 2 contracts (16t stop, $40)'],
-                  ['Breakeven Trigger', 'Trade up ~$100+'],
-                  ['/ES (authorized only)', '1 ES, eval or PA — see below'],
+                  ['Default (always)', '/MES — sized from ATR'],
+                  ['Breakeven Trigger', 'When T1 (+1R) fills'],
+                  ['/ES (authorized only)', 'ATR under 6 and 1 ES fits $75 — rarely'],
                 ]}
               />
               <div className="mt-4">
@@ -189,43 +226,20 @@ export default function FrameworkPage() {
               <KVTable
                 rows={[
                   ['Account Status', 'Eval OR PA — available in both'],
+                  ['5m ATR', 'Under 6'],
                 ]}
               />
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-3 leading-relaxed">
-                1 ES risks $100 behind its 8-tick stop — above the $60–$75 per-trade band, by choice.
-                One ES loser uses $100 of the -$150 daily stop, so a second ES loser closes the day $50 past it.
+                /ES uses the same ATR stop and the same $75 budget, so 1 ES fits only when the stop is 1.5 pts or
+                less (ATR ≤ 1.5). In practice the 25K trades MES.
               </p>
             </SectionCard>
           </div>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2 mt-4">
-          <SectionCard title="Bracket Order Specifications">
-            <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-2">/MES</p>
-            <BracketTable
-              cols={['Leg 1', 'Leg 2', 'Total']}
-              rows={[
-                { label: 'Contracts', values: ['1 MES', '1 MES', '2 MES'] },
-                { label: 'Profit Target', values: ['+16t ($20)', '+32t ($40)', '+$60 max'] },
-                { label: 'Stop Loss', values: ['-16t (-$20)', '-16t (-$20)', '-$40 max'] },
-                { label: 'Breakeven', values: ['—', 'Move to BE when Leg 1 fills', ''], muted: true },
-              ]}
-            />
-            <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 mt-4 mb-2">/ES (if authorized)</p>
-            <BracketTable
-              cols={['Single target — no runners']}
-              rows={[
-                { label: 'Contracts', values: ['1 ES'] },
-                { label: 'Profit Target', values: ['+12t ($150)'] },
-                { label: 'Stop Loss', values: ['-8t (-$100)'] },
-                { label: 'Breakeven', values: ['None — the +12t target is the ~$150 trigger'], muted: true },
-              ]}
-            />
-            <div className="mt-4">
-              <Callout icon={Lightbulb} tone="tip">
-                Save both brackets as ATM templates. Ticks are NEVER typed during a live setup.
-              </Callout>
-            </div>
+          <SectionCard title="ATR Bracket Specifications">
+            <AtrBracket size={25000} />
           </SectionCard>
 
           <div className="space-y-4">
@@ -297,9 +311,9 @@ export default function FrameworkPage() {
               <KVTable
                 rows={[
                   ['Per-Trade Risk (1:2 reward)', '$100–$125'],
-                  ['Default (always)', '/MES — 2 contracts (16t stop, $40)'],
-                  ['Breakeven Trigger', 'Trade up ~$150+'],
-                  ['/ES (authorized only)', '1 contract ($100 at 8 ticks)'],
+                  ['Default (always)', '/MES — sized from ATR'],
+                  ['Breakeven Trigger', 'When T1 (+1R) fills'],
+                  ['/ES (authorized only)', 'ATR under 6 and 1 ES fits $125 — rarely'],
                 ]}
               />
               <div className="mt-4">
@@ -313,44 +327,20 @@ export default function FrameworkPage() {
               <KVTable
                 rows={[
                   ['Account Status', 'Eval OR PA — available in both'],
+                  ['5m ATR', 'Under 6'],
                 ]}
               />
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-3 leading-relaxed">
-                1 ES risks $100 behind its 8-tick stop with a +12-tick ($150) target (1:1.5) — inside the
-                plan&apos;s $100–$125 band. No extra buffer gate:
-                it adds no risk the plan doesn&apos;t already allow.
+                /ES uses the same ATR stop and the same $125 budget, so 1 ES fits only when the stop is 2.5 pts or
+                less (ATR ≤ 2.5). In practice the 50K trades MES.
               </p>
             </SectionCard>
           </div>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2 mt-4">
-          <SectionCard title="Bracket Order Specifications">
-            <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-2">/MES</p>
-            <BracketTable
-              cols={['Leg 1', 'Leg 2', 'Total']}
-              rows={[
-                { label: 'Contracts', values: ['1 MES', '1 MES', '2 MES'] },
-                { label: 'Profit Target', values: ['+16t ($20)', '+32t ($40)', '+$60 max'] },
-                { label: 'Stop Loss', values: ['-16t (-$20)', '-16t (-$20)', '-$40 max'] },
-                { label: 'Breakeven', values: ['—', 'Move to BE when Leg 1 fills', ''], muted: true },
-              ]}
-            />
-            <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 mt-4 mb-2">/ES (if authorized)</p>
-            <BracketTable
-              cols={['Single target — no runners']}
-              rows={[
-                { label: 'Contracts', values: ['1 ES'] },
-                { label: 'Profit Target', values: ['+12t ($150)'] },
-                { label: 'Stop Loss', values: ['-8t (-$100)'] },
-                { label: 'Breakeven', values: ['None — the +12t target is the ~$150 trigger'], muted: true },
-              ]}
-            />
-            <div className="mt-4">
-              <Callout icon={Lightbulb} tone="tip">
-                Save both brackets as ATM templates. Ticks are NEVER typed during a live setup.
-              </Callout>
-            </div>
+          <SectionCard title="ATR Bracket Specifications">
+            <AtrBracket size={50000} />
           </SectionCard>
 
           <div className="space-y-4">
@@ -426,9 +416,9 @@ export default function FrameworkPage() {
               <KVTable
                 rows={[
                   ['Per-Trade Risk (1:2 reward)', '$300–$375'],
-                  ['/ES', 'Up to 3 contracts ($100 each at 8 ticks)'],
-                  ['/MES bracket', '2 contracts (16t stop, $40) — far below the band'],
-                  ['Breakeven Trigger', 'Trade up ~$450+'],
+                  ['/MES', 'Sized from ATR up to $375'],
+                  ['/ES', 'ATR under 6: 1 ES (2 at ATR ≤ 3.75)'],
+                  ['Breakeven Trigger', 'When T1 (+1R) fills'],
                 ]}
               />
               <div className="mt-4">
@@ -452,6 +442,12 @@ export default function FrameworkPage() {
         </div>
 
         <div className="mt-4">
+          <SectionCard title="ATR Bracket Specifications">
+            <AtrBracket size={300000} />
+          </SectionCard>
+        </div>
+
+        <div className="mt-4">
           <SectionCard title="Kill Switch Rules — No Exceptions">
             <KillSwitch rules={KILL_SWITCH_BASE('+$1,125', '-$750')} />
           </SectionCard>
@@ -470,18 +466,18 @@ export default function FrameworkPage() {
               { label: 'Eval Profit Target', values: ['$1,500', '$3,000', '$20,000'] },
               { label: 'Eval Minimum Trading Days', values: ['7', 'None', '—'] },
               { label: 'Per-Trade Risk (1:2)', values: ['$60–$75', '$100–$125', '$300–$375'] },
-              { label: 'Breakeven Trigger', values: ['~$100', '~$150', '~$450'] },
+              { label: 'Breakeven Trigger', values: ['T1 fill (+1R)', 'T1 fill (+1R)', 'T1 fill (+1R)'] },
               { label: 'PA Trail Locks At', values: ['$25,100', '$50,100', '$300,100'] },
               { label: 'Min Balance for Payout', values: ['$26,600', '$52,600', '—'] },
               { label: 'Profit Before First Payout', values: ['$1,600', '$2,600', '—'] },
               { label: 'Qualifying Days', values: ['5 @ $100', '5 @ $200', '—'] },
               { label: 'Daily Profit Target', values: ['$225', '$375', '$1,125'] },
               { label: 'Daily Max Loss (HARD)', values: ['-$150', '-$250', '-$750'] },
-              { label: 'Default Instrument', values: ['/MES — 2 (16t stop)', '/MES — 2 (16t stop)', '/ES (MES is under the band)'] },
-              { label: '/MES Targets (Leg 1 / Leg 2)', values: ['+16t / +32t', '+16t / +32t', '+16t / +32t'] },
-              { label: '/ES Contracts (if authorized)', values: ['1', '1', 'Up to 3'] },
-              { label: '/ES Risk at 8 Ticks vs Plan Max', values: ['$100 > $75 max (by choice)', '$100 ≤ $125 max', '$300 for 3 ≤ $375 max'] },
-              { label: '/ES Available During Eval?', values: ['YES', 'YES', 'YES'] },
+              { label: 'Default Instrument', values: ['/MES', '/MES', '/MES; /ES under ATR 6'] },
+              { label: 'Stop / Targets (all)', values: ['1× 5m ATR · 1R / 2R', '1× 5m ATR · 1R / 2R', '1× 5m ATR · 1R / 2R'] },
+              { label: 'MES at 5m ATR 8 (8-pt stop)', values: ['1 ($40)', '3 ($120)', '9 ($360)'] },
+              { label: '1 ES Fits the Budget Up To', values: ['ATR 1.50', 'ATR 2.50', 'ATR 7.50 (gate: under 6)'] },
+              { label: '/ES Available During Eval?', values: ['YES — ATR under 6', 'YES — ATR under 6', 'YES — ATR under 6'] },
               { label: 'Loss Limit', values: ['3 losers = done', '3 losers = done', '3 losers = done'] },
               { label: 'Cooldown After Loss', values: ['10 min', '10 min', '10 min'] },
               { label: 'Max Payouts Per PA', values: ['6', '6', '—'] },

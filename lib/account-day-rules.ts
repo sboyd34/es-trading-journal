@@ -1,4 +1,5 @@
-import { MES_BRACKET, TRADING_PLAN, type PlanSize } from './apex-config'
+import { ATR_PLAN, MES_BRACKET, TRADING_PLAN, atrStopPoints, type PlanSize } from './apex-config'
+import { POINT_VALUES } from './instruments'
 
 // One account's trading day checked against its own TRADING_PLAN, computed in
 // code so AI reviews cite facts instead of doing the arithmetic. The weekly
@@ -11,6 +12,10 @@ export interface DayTrade {
   instrument: string | null
   quantity: number
   net_pnl: number
+  date: string          // trading date, YYYY-MM-DD — picks bracket vs ATR rules
+  entry_price: number
+  stop_loss: number | null
+  atr_at_entry: number | null
 }
 
 export interface AccountForRules {
@@ -36,10 +41,74 @@ export interface AccountDayFacts {
   profitTargetAt: number | null
   tradesAfterProfitTarget: number[]
   sizeBreaches: SizeBreach[]
+  // ATR-plan trades whose stop or ATR wasn't recorded, so a check couldn't
+  // run on them (unverified, not a violation).
+  unverified: SizeBreach[]
 }
+
+type Plan = (typeof TRADING_PLAN)[PlanSize]
 
 export function planForAccount(account: AccountForRules) {
   return TRADING_PLAN[account.account_size as PlanSize] ?? null
+}
+
+// One trade's size/risk check. Trades from ATR_PLAN.adoptedOn on are held to
+// the ATR plan; earlier ones to the bracket rules they were taken under.
+// Shared with Plan Replay so the two never disagree.
+export function tradeSizeIssues(
+  t: Omit<DayTrade, 'no' | 'net_pnl'>,
+  plan: Plan,
+  mode: AccountForRules['mode'],
+): { breaches: string[]; unverified: string[] } {
+  const breaches: string[] = []
+  const unverified: string[] = []
+  const inst = (t.instrument || 'ES').toUpperCase()
+
+  if (inst === 'ES') {
+    if (plan.es.allowed !== 'yes' && mode === 'evaluation') {
+      breaches.push(`/ES is not allowed on this account in the eval (${t.quantity}x ES)`)
+    } else if (t.quantity > plan.es.maxContracts) {
+      breaches.push(`${t.quantity}x ES — plan max is ${plan.es.maxContracts}`)
+    }
+  }
+
+  if (t.date < ATR_PLAN.adoptedOn) {
+    if (inst === 'MES' && t.quantity > MES_BRACKET.contracts) {
+      breaches.push(`${t.quantity}x MES — the bracket is ${MES_BRACKET.contracts} contracts`)
+    }
+    return { breaches, unverified }
+  }
+
+  // ATR plan: /ES only under the ATR gate.
+  if (inst === 'ES') {
+    if (t.atr_at_entry === null) {
+      unverified.push(`ES with no ATR recorded — the ATR-under-${ATR_PLAN.esMaxAtr} rule can't be checked`)
+    } else if (t.atr_at_entry >= ATR_PLAN.esMaxAtr) {
+      breaches.push(`ES at ATR ${t.atr_at_entry} — /ES needs ATR under ${ATR_PLAN.esMaxAtr}`)
+    }
+  }
+
+  // ATR plan: the stop's dollar risk fits the per-trade max, and the stop is
+  // the ATR stop (10% slack, min 1 tick, for a hand-read ATR).
+  const pv = POINT_VALUES[inst]
+  if (t.stop_loss === null || !pv) {
+    unverified.push("no stop recorded — risk vs the per-trade max can't be checked")
+    return { breaches, unverified }
+  }
+  const stopPts = Math.abs(t.entry_price - t.stop_loss)
+  const risk = stopPts * pv * t.quantity
+  if (risk > plan.riskPerTrade.max + 0.01) {
+    breaches.push(`risked $${risk.toFixed(0)} (${t.quantity}x ${inst}, ${stopPts} pt stop) — plan max is $${plan.riskPerTrade.max}`)
+  }
+  if (t.atr_at_entry === null) {
+    unverified.push("no ATR recorded — stop vs the ATR stop can't be checked")
+  } else {
+    const planStop = atrStopPoints(t.atr_at_entry)
+    if (Math.abs(stopPts - planStop) > Math.max(0.25, planStop * 0.1) + 1e-9) {
+      breaches.push(`${stopPts} pt stop vs the plan's ${planStop} pt (${ATR_PLAN.stopAtrMult}x ATR ${t.atr_at_entry})`)
+    }
+  }
+  return { breaches, unverified }
 }
 
 // Trades must be in chronological order.
@@ -53,6 +122,7 @@ export function accountDayFacts(trades: DayTrade[], account: AccountForRules): A
   let hardStopReason: string | null = null
   let profitTargetAt: number | null = null
   const sizeBreaches: SizeBreach[] = []
+  const unverified: SizeBreach[] = []
 
   for (const t of trades) {
     net += t.net_pnl
@@ -69,16 +139,9 @@ export function accountDayFacts(trades: DayTrade[], account: AccountForRules): A
     }
     if (profitTargetAt === null && net >= plan.dailyProfitTarget) profitTargetAt = t.no
 
-    const inst = (t.instrument || 'ES').toUpperCase()
-    if (inst === 'ES') {
-      if (plan.es.allowed !== 'yes' && account.mode === 'evaluation') {
-        sizeBreaches.push({ no: t.no, detail: `/ES is not allowed on this account in the eval (${t.quantity}x ES)` })
-      } else if (t.quantity > plan.es.maxContracts) {
-        sizeBreaches.push({ no: t.no, detail: `${t.quantity}x ES — plan max is ${plan.es.maxContracts}` })
-      }
-    } else if (inst === 'MES' && t.quantity > MES_BRACKET.contracts) {
-      sizeBreaches.push({ no: t.no, detail: `${t.quantity}x MES — the bracket is ${MES_BRACKET.contracts} contracts` })
-    }
+    const issues = tradeSizeIssues(t, plan, account.mode)
+    for (const detail of issues.breaches) sizeBreaches.push({ no: t.no, detail })
+    for (const detail of issues.unverified) unverified.push({ no: t.no, detail })
   }
 
   return {
@@ -91,6 +154,7 @@ export function accountDayFacts(trades: DayTrade[], account: AccountForRules): A
     profitTargetAt,
     tradesAfterProfitTarget: profitTargetAt === null ? [] : trades.filter((t) => t.no > profitTargetAt!).map((t) => t.no),
     sizeBreaches,
+    unverified,
   }
 }
 
@@ -107,7 +171,10 @@ export function accountDayFactLines(f: AccountDayFacts): string[] {
       (f.tradesAfterProfitTarget.length ? `traded after it: ${nos(f.tradesAfterProfitTarget)} (plan: "then stop")` : 'stopped — respected'))
   }
   lines.push(f.sizeBreaches.length
-    ? `Size breaches: ${f.sizeBreaches.map((b) => `#${b.no} ${b.detail}`).join('; ')}`
-    : 'Size breaches: none')
+    ? `Size / risk breaches: ${f.sizeBreaches.map((b) => `#${b.no} ${b.detail}`).join('; ')}`
+    : 'Size / risk breaches: none')
+  if (f.unverified.length) {
+    lines.push(`Unverified (missing data, NOT a violation): ${f.unverified.map((b) => `#${b.no} ${b.detail}`).join('; ')}`)
+  }
   return lines
 }

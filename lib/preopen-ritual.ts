@@ -23,7 +23,7 @@ export const THE_15_RULES: readonly string[] = [
   'Two-strike rule on setups: if the same setup fails twice in a row, skip it for the day.',
   'No trading FOMC / CPI / NFP windows on these account sizes. Drawdowns are too tight.',
   'Midday (11:00–14:00 ET) is often chop — trade it only on a clean A+ setup, never out of boredom.',
-  'ES max 1 contract on either account (8-tick stop = $100). On the 25K one ES loser uses $100 of the $150 daily stop.',
+  'Stop = 1x the 5m ATR, read off the label before entry. Size from the budget; when 1 contract does not fit, SKIP. /ES only when the 5m ATR is under 6.',
   'On the PA, the first $100 (25K) / $250 (50K) is sacred. After that, ONE optional trade. Then done.',
   'If I am behind pace on the 30-day eval, the rule is RESET if needed — not size up. A failed reset is cheaper than a blown PA.',
 ] as const
@@ -31,7 +31,7 @@ export const THE_15_RULES: readonly string[] = [
 /** The 4 Pre-Open Check items with their persistence keys. */
 export const PRE_OPEN_CHECK_ITEMS = [
   { key: 'rules_read' as const, label: 'I have read the rules page out loud' },
-  { key: 'bracket_loaded' as const, label: 'My bracket template is loaded and tested' },
+  { key: 'bracket_loaded' as const, label: 'ES_ATR_Levels is on my chart and the 5m ATR has warmed up' },
   { key: 'targets_written' as const, label: 'My daily targets and limits are written down' },
   { key: 'not_revenge_trading' as const, label: 'I am not trading to recover yesterday’s losses' },
 ] as const

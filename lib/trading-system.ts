@@ -1,4 +1,4 @@
-import { APEX_CONFIGS, ES_BRACKET, MES_BRACKET, TRADING_PLAN, type PlanSize } from '@/lib/apex-config'
+import { APEX_CONFIGS, ATR_PLAN, TRADING_PLAN, type PlanSize } from '@/lib/apex-config'
 
 export const SYSTEM_SETUPS = [
   'A+ Confluence',
@@ -50,20 +50,16 @@ Session Times (CT) — REFERENCE ONLY, NOT A RULE. The trader trades whenever th
 // coaching can never disagree with the position sizer or the Framework page.
 const planLine = (label: string, size: PlanSize) => {
   const p = TRADING_PLAN[size]
-  const esRisk = ES_BRACKET.stopTicks * 12.5
-  const esOverBand = esRisk > p.riskPerTrade.max
-    ? ` — above the $${p.riskPerTrade.max} per-trade band by the trader's deliberate choice, NOT a violation; one ES loser uses $${esRisk} of the $${p.dailyLossHard} daily stop`
-    : ''
-  return `- ${label} (trailing drawdown $${APEX_CONFIGS[size].trailingDrawdown.toLocaleString()}, intraday, counts open profit): risk $${p.riskPerTrade.min}–$${p.riskPerTrade.max}/trade at 1:${p.rewardRisk}; HARD daily stop -$${p.dailyLossHard} or ${p.maxLosers} losers, whichever comes first, then done; daily profit target +$${p.dailyProfitTarget}, then stop; move stop to breakeven once up ~$${p.breakevenAt}; /ES: ${p.es.allowed === 'yes' ? `allowed in eval or PA, max ${p.es.maxContracts} contract${p.es.maxContracts === 1 ? '' : 's'}, ${ES_BRACKET.stopTicks}-tick stop ($${esRisk} per contract${esOverBand}) / ${ES_BRACKET.targetTicks}-tick target ($${ES_BRACKET.targetTicks * 12.5})` :`NOT allowed in the eval (1 ES at ${ES_BRACKET.stopTicks} ticks = $${esRisk} > $${p.riskPerTrade.max} max) — only in PA phase 2 after the trail locks`}`
+  return `- ${label} (trailing drawdown $${APEX_CONFIGS[size].trailingDrawdown.toLocaleString()}, intraday, counts open profit): risk $${p.riskPerTrade.min}–$${p.riskPerTrade.max}/trade at 1:${p.rewardRisk}; HARD daily stop -$${p.dailyLossHard} or ${p.maxLosers} losers, whichever comes first, then done; daily profit target +$${p.dailyProfitTarget}, then stop; /ES: ${p.es.allowed === 'yes' ? `allowed in eval or PA when the 5m ATR is under ${ATR_PLAN.esMaxAtr}, max ${p.es.maxContracts} contract${p.es.maxContracts === 1 ? '' : 's'}, sized by the same budget (1 ES fits $${p.riskPerTrade.max} only up to ATR ${(p.riskPerTrade.max / 50).toFixed(2)})` : 'NOT allowed in the eval — only in PA phase 2 after the trail locks'}`
 }
 export const RISK_PLAN_POLICY = `
 Apex Legacy Risk Plan (eval and PA until the trail locks — sized against the drawdown buffer):
 ${planLine('50K', 50000)}
 ${planLine('25K', 25000)}
 ${planLine('300K', 300000)}
-- /MES bracket (all accounts): ${MES_BRACKET.contracts} contracts, each behind a ${MES_BRACKET.stopTicks}-tick stop ($${MES_BRACKET.contracts * MES_BRACKET.stopTicks * 1.25} total risk); leg 1 targets +${MES_BRACKET.targetTicks[0]} ticks, leg 2 +${MES_BRACKET.targetTicks[1]} ticks ($${(MES_BRACKET.targetTicks[0] + MES_BRACKET.targetTicks[1]) * 1.25} if both fill)${MES_BRACKET.breakevenAfterLeg1 ? "; leg 2's stop moves to breakeven when leg 1 fills" : ''}. Deliberately below the per-trade risk band above.
-- Since 2026-11-24 each account's daily loss limit and daily profit target are set as hard limits in Tradovate, so the platform enforces the dollar limits. The three-loser rule and the /ES contract max are NOT platform-enforced — they rest on the trader alone
-- Fixed profit targets, no runners — the trail counts unrealized gains, so a winner that comes back raises the floor
+- ATR bracket (all accounts and instruments, from ${ATR_PLAN.adoptedOn}; it replaced the fixed MES 16-tick and ES 8/12-tick brackets): stop = ${ATR_PLAN.stopAtrMult}x the 5-minute ATR (${ATR_PLAN.atrLength}-bar Wilder; the trade's "ATR at entry"), rounded up to the tick; targets ${ATR_PLAN.targetsR[0]}R and ${ATR_PLAN.targetsR[1]}R of that stop; contracts = per-trade max / (stop x $ per point), rounded down — when not even 1 contract fits, the trade is a SKIP. 2+ contracts: half at T1, the rest at T2, stop to breakeven when T1 fills; 1 contract: target T2, stop to breakeven at +1R. A stop tighter than the ATR stop is a plan breach even when its dollar risk is small. Trades before ${ATR_PLAN.adoptedOn} were taken under the old fixed brackets — judge them by those, not by the ATR plan.
+- Since 2026-11-24 each account's daily loss limit and daily profit target are set as hard limits in Tradovate, so the platform enforces the dollar limits. The three-loser rule, the ATR stop and the /ES rules are NOT platform-enforced — they rest on the trader alone
+- Profit at T1/T2, no runners — the trail counts unrealized gains, so a winner that comes back raises the floor
 - Never increase size to catch up after a red day; never trade past either daily limit; no re-entries after a max-loss morning
 - Post-loss day: trade half base size for the session
 `.trim()

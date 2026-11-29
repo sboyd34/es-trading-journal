@@ -1,3 +1,5 @@
+import { POINT_VALUES } from './instruments'
+
 // Apex account parameters. The 25K and 50K rows are the LEGACY evaluation
 // rules — the trader's live accounts — per ~/Downloads/trading_plan_apex_50k.pdf
 // and Apex's legacy help-center page: intraday trailing drawdown, no Apex daily
@@ -42,6 +44,69 @@ export const MES_BRACKET = {
   targetTicks: [16, 32],
   breakevenAfterLeg1: true,
 } as const
+// ES_BRACKET and MES_BRACKET are RETIRED for live trading as of
+// ATR_PLAN.adoptedOn. They stay for the backtest tools (Bracket Sweep, Plan
+// Replay what-if, eval Monte Carlo) and for checking trades taken before then.
+
+// The ATR plan (adopted by the trader 2026-11-29), replacing the fixed
+// brackets on every account. The stop comes from the market, the size from
+// the account:
+//   stop      = 5m ATR (14-bar Wilder) x stopAtrMult, rounded UP to the tick
+//   targets   = 1R and 2R of that stop (keeps the plan's 1:2 reward)
+//   contracts = per-trade budget / (stop x $/pt), rounded DOWN; 0 = SKIP
+//   breakeven = when T1 fills (1 contract: target T2, stop to BE at +1R)
+//   /ES       = only when the 5m ATR is UNDER esMaxAtr, sized by the same
+//               budget and the account's es.maxContracts. On the 25K/50K the
+//               budget never fits one ES behind an ATR stop, so in practice
+//               /ES is the 300K's.
+// The 5m ATR is the one ES_ATR_Levels v2 prints in TOS, and the trade form's
+// "ATR at entry" (points). ES_ATR_Levels keeps its own copy of the budgets.
+export const ATR_PLAN = {
+  adoptedOn: '2026-11-30',   // first trading day under it; earlier trades are checked against the brackets
+  atrLength: 14,
+  stopAtrMult: 1.0,
+  targetsR: [1, 2],
+  esMaxAtr: 6,
+} as const
+
+const TICK = 0.25   // ES and MES
+
+export function atrStopPoints(atr: number): number {
+  return Math.ceil((atr * ATR_PLAN.stopAtrMult) / TICK - 1e-9) * TICK
+}
+
+export interface AtrSize {
+  stopPoints: number
+  stopTicks: number
+  t1Ticks: number
+  t2Ticks: number
+  mes: number      // contracts the budget allows (0 = skip)
+  es: number       // 0 unless ATR < esMaxAtr and one ES fits
+  mesRisk: number  // $ per MES at this stop
+  esRisk: number   // $ per ES
+}
+
+// Contracts for one account at one ATR, against the plan's per-trade max
+// (or another budget, e.g. the band's base).
+export function atrSizing(size: number, atr: number, budget = planFor(size).riskPerTrade.max): AtrSize {
+  const plan = planFor(size)
+  const stopPoints = atrStopPoints(atr)
+  const stopTicks = Math.round(stopPoints / TICK)
+  const mesRisk = stopPoints * POINT_VALUES.MES
+  const esRisk = stopPoints * POINT_VALUES.ES
+  const fit = (perContract: number) => (perContract > 0 ? Math.floor(budget / perContract + 1e-9) : 0)
+  const mesCap = (APEX_CONFIGS[size as AccountSize]?.maxContracts ?? APEX_CONFIGS[50000].maxContracts) * 10
+  return {
+    stopPoints,
+    stopTicks,
+    t1Ticks: stopTicks * ATR_PLAN.targetsR[0],
+    t2Ticks: stopTicks * ATR_PLAN.targetsR[1],
+    mes: Math.min(mesCap, fit(mesRisk)),
+    es: atr < ATR_PLAN.esMaxAtr ? Math.min(plan.es.maxContracts, fit(esRisk)) : 0,
+    mesRisk,
+    esRisk,
+  }
+}
 
 // Whether /ES may be traded on an account: 'yes', or only in PA phase 2 once
 // the trail has locked. Both live accounts are 'yes'; the sizer, Plan Replay
@@ -58,12 +123,12 @@ export const TRADING_PLAN = {
     dailyLossHard: 150,                 // = two full-risk losers; kept when 3 losers became the limit
     maxLosers: 3,                       // raised from 2 by the trader 2026-11-24
     dailyProfitTarget: 225,             // set by the trader 2026-11-24 (was the PDF's $180–225 range)
-    breakevenAt: 100,                   // move stop to BE once a trade is up ~this much
+    breakevenAt: 100,                   // bracket-era $ trigger; under ATR_PLAN breakeven is at T1 (+1R)
     minTradingDays: 7,
     paTrailLocksAt: 25100,
-    // 1 ES at the 8-tick stop = $100 — over the $75 band, allowed by the
-    // trader's choice (2026-11-24; the PDF said PA phase 2 only). One ES
-    // loser uses $100 of the $150 daily stop.
+    // Under ATR_PLAN, 1 ES behind a 1-ATR stop needs ATR <= 1.5 to fit $75 —
+    // effectively never, so this account trades MES (trader's choice too,
+    // 2026-11-28). The max stays 1 for the rare case it fits.
     es: { allowed: 'yes' as EsPermission, maxContracts: 1 },
   },
   50000: {
@@ -75,8 +140,7 @@ export const TRADING_PLAN = {
     breakevenAt: 150,
     minTradingDays: 0,
     paTrailLocksAt: 50100,
-    // 1 ES at the 8-tick stop = $100 — inside the $100–$125 band. Eval or PA.
-    // (The ATR-under-6 gate was dropped by the trader 2026-11-25.)
+    // Under ATR_PLAN, 1 ES fits $125 only at ATR <= 2.5 — effectively MES only.
     es: { allowed: 'yes' as EsPermission, maxContracts: 1 },
   },
   // Added 2026-11-28 for the trader's new 300K eval. No PDF covers it, so it
@@ -92,9 +156,8 @@ export const TRADING_PLAN = {
     breakevenAt: 450,
     minTradingDays: 0,                  // not confirmed for this account
     paTrailLocksAt: 300100,
-    // 3 ES at the 8-tick stop = $300, the bottom of the band. The MES bracket's
-    // $40 is ~0.5% of this drawdown — far below the band, so ES is the
-    // natural instrument here.
+    // Under ATR_PLAN, 1 ES fits $375 up to ATR 7.5; the ATR-under-6 gate is
+    // what binds, so /ES here means ATR < 6, at 1 contract (2 at ATR <= 3.75).
     es: { allowed: 'yes' as EsPermission, maxContracts: 3 },
   },
 } as const

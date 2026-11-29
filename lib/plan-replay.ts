@@ -1,5 +1,6 @@
 import type { ApexAccount, Trade } from '@/types'
-import { TRADING_PLAN, type PlanSize } from '@/lib/apex-config'
+import { ATR_PLAN, TRADING_PLAN, type PlanSize } from '@/lib/apex-config'
+import { tradeSizeIssues } from '@/lib/account-day-rules'
 
 // Plan Replay: re-run each account-day of real trades under the trading
 // plan's DAILY rules (lib/apex-config TRADING_PLAN) and compare the P&L the
@@ -12,8 +13,9 @@ import { TRADING_PLAN, type PlanSize } from '@/lib/apex-config'
 // Size rules (ES where the plan forbids it, ES over its contract max, a loss
 // over the per-trade max) are FLAGGED, not re-priced: turning an ES fill into
 // "what 7 MES would have made" needs fill assumptions the journal can't
-// support. An allowed 1-ES trade is held to its bracket, not the dollar band:
-// on the 25K its $100 stop sits above the $75 band by the trader's choice.
+// support. From ATR_PLAN.adoptedOn the flags are the ATR plan's (stop vs the
+// ATR stop, risk vs the per-trade max, /ES only under ATR 6); earlier trades
+// keep the bracket-era flags.
 
 export interface ReplayTrade {
   trade: Trade
@@ -68,14 +70,10 @@ export function replayPlan(trades: Trade[], accounts: ApexAccount[]): ReplaySumm
     let stopAfter: number | null = null
 
     const replayed = ordered.map((trade, i): ReplayTrade => {
-      const flags: string[] = []
-      const esAllowed = trade.instrument === 'ES' && (plan.es.allowed === 'yes' || acct.mode === 'pa')
-      if (trade.instrument === 'ES' && !esAllowed) {
-        flags.push(`ES on the ${acct.account_size / 1000}K eval`)
-      }
-      if (esAllowed && trade.quantity > plan.es.maxContracts) {
-        flags.push(`${trade.quantity}x ES — plan max is ${plan.es.maxContracts}`)
-      } else if (!esAllowed && trade.net_pnl < -plan.riskPerTrade.max) {
+      // Same check the weekly review and coach cite (lib/account-day-rules).
+      const flags = tradeSizeIssues(trade, plan, acct.mode).breaches
+      // Bracket-era trades: a loss over the max on a non-ES trade is still a flag.
+      if (trade.date < ATR_PLAN.adoptedOn && trade.instrument !== 'ES' && trade.net_pnl < -plan.riskPerTrade.max) {
         flags.push(`Loss over the $${plan.riskPerTrade.max} per-trade max`)
       }
 
