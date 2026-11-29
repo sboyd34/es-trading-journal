@@ -1,7 +1,7 @@
 import { ScrollText, AlertTriangle, Lightbulb, ShieldCheck } from 'lucide-react'
 
 // Static reference page — the Apex Trader Funding Unified Trading Framework.
-// Single source of truth for 25K and 50K account rules (Eval & PA identical).
+// Single source of truth for 25K, 50K and 300K account rules (Eval & PA identical).
 // Risk numbers follow trading_plan_apex_50k.pdf (Apex LEGACY evals) and mirror
 // TRADING_PLAN in lib/apex-config.ts — change both together.
 
@@ -139,7 +139,7 @@ export default function FrameworkPage() {
       </div>
 
       <p className="text-sm text-gray-600 dark:text-gray-400 leading-relaxed">
-        The single source of truth for all trading rules across both the 25K and 50K Apex accounts. Rules apply
+        The single source of truth for all trading rules across the 25K, 50K and 300K Apex accounts. Rules apply
         identically to Evaluation and Performance Accounts. Print, laminate, and keep at your station.
       </p>
 
@@ -398,36 +398,96 @@ export default function FrameworkPage() {
         </div>
       </div>
 
-      {/* ── SECTION 3: QUICK REFERENCE ── */}
+      {/* ── SECTION 3: 300K ── */}
       <div className="pt-4">
-        <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-1">Section 3 — Side-by-Side Quick Reference</h2>
+        <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-1">Section 3 — 300K Account</h2>
         <div className="h-0.5 w-12 bg-yellow-500 rounded-full mb-4" />
-        <SectionCard title="25K vs 50K">
+        <div className="mb-4">
+          <Callout icon={AlertTriangle} tone="warn">
+            Added 2026-11-28. No written plan covers this size: risk, stop and target use the same ratios as the
+            25K and 50K (5% / 10% / 15% of the trailing drawdown). Payout terms and minimum days are not confirmed.
+          </Callout>
+        </div>
+        <div className="grid gap-4 md:grid-cols-2">
+          <SectionCard title="Account Parameters">
+            <KVTable
+              rows={[
+                ['Account Size', '$300,000'],
+                ['Trailing Drawdown', '$7,500'],
+                ['Eval Profit Target', '$20,000'],
+                ['Max Contracts (Apex)', '35 minis'],
+                ['PA Trail Locks At (start + $100)', '$300,100'],
+              ]}
+            />
+          </SectionCard>
+
+          <div className="space-y-4">
+            <SectionCard title="Position Structure">
+              <KVTable
+                rows={[
+                  ['Per-Trade Risk (1:2 reward)', '$300–$375'],
+                  ['/ES', 'Up to 3 contracts ($100 each at 8 ticks)'],
+                  ['/MES bracket', '2 contracts (16t stop, $40) — far below the band'],
+                  ['Breakeven Trigger', 'Trade up ~$450+'],
+                ]}
+              />
+              <div className="mt-4">
+                <Callout icon={AlertTriangle} tone="warn">
+                  Never trade /MES and /ES simultaneously. You are always in ONE bracket at a time.
+                </Callout>
+              </div>
+            </SectionCard>
+
+            <SectionCard title="Daily Limits">
+              <KVTable
+                rows={[
+                  ['Daily Profit Target — STOP when hit', '+$1,125'],
+                  ['Daily Max Loss (HARD) — STOP when hit', '-$750'],
+                  ['Loss Limit', 'Three losers = done'],
+                  ['Mandatory Cooldown After Any Loss', '10 minutes'],
+                ]}
+              />
+            </SectionCard>
+          </div>
+        </div>
+
+        <div className="mt-4">
+          <SectionCard title="Kill Switch Rules — No Exceptions">
+            <KillSwitch rules={KILL_SWITCH_BASE('+$1,125', '-$750')} />
+          </SectionCard>
+        </div>
+      </div>
+
+      {/* ── SECTION 4: QUICK REFERENCE ── */}
+      <div className="pt-4">
+        <h2 className="text-lg font-bold text-gray-900 dark:text-white mb-1">Section 4 — Side-by-Side Quick Reference</h2>
+        <div className="h-0.5 w-12 bg-yellow-500 rounded-full mb-4" />
+        <SectionCard title="25K vs 50K vs 300K">
           <BracketTable
-            cols={['25K', '50K']}
+            cols={['25K', '50K', '300K']}
             rows={[
-              { label: 'Trailing Drawdown (legacy, intraday)', values: ['$1,500', '$2,500'] },
-              { label: 'Eval Profit Target', values: ['$1,500', '$3,000'] },
-              { label: 'Eval Minimum Trading Days', values: ['7', 'None'] },
-              { label: 'Per-Trade Risk (1:2)', values: ['$60–$75', '$100–$125'] },
-              { label: 'Breakeven Trigger', values: ['~$100', '~$150'] },
-              { label: 'PA Trail Locks At', values: ['$25,100', '$50,100'] },
-              { label: 'Min Balance for Payout', values: ['$26,600', '$52,600'] },
-              { label: 'Profit Before First Payout', values: ['$1,600', '$2,600'] },
-              { label: 'Qualifying Days', values: ['5 @ $100', '5 @ $200'] },
-              { label: 'Daily Profit Target', values: ['$225', '$375'] },
-              { label: 'Daily Max Loss (HARD)', values: ['-$150', '-$250'] },
-              { label: 'Default Instrument', values: ['/MES — 2 (16t stop)', '/MES — 2 (16t stop)'] },
-              { label: '/MES Targets (Leg 1 / Leg 2)', values: ['+16t / +32t', '+16t / +32t'] },
-              { label: '/ES Contracts (if authorized)', values: ['1', '1'] },
-              { label: '/ES Risk at 8 Ticks vs Plan Max', values: ['$100 > $75 max (by choice)', '$100 ≤ $125 max'] },
-              { label: '/ES Available During Eval?', values: ['YES', 'YES'] },
-              { label: 'Loss Limit', values: ['3 losers = done', '3 losers = done'] },
-              { label: 'Cooldown After Loss', values: ['10 min', '10 min'] },
-              { label: 'Max Payouts Per PA', values: ['6', '6'] },
-              { label: 'Max Per Payout (Cycle 1)', values: ['$1,000', '$1,500'] },
-              { label: 'Max Total From One PA', values: ['$6,000', '$15,500'] },
-              { label: '30% Consistency Rule (legacy PA)', values: ['Yes', 'Yes'] },
+              { label: 'Trailing Drawdown', values: ['$1,500', '$2,500', '$7,500'] },
+              { label: 'Eval Profit Target', values: ['$1,500', '$3,000', '$20,000'] },
+              { label: 'Eval Minimum Trading Days', values: ['7', 'None', '—'] },
+              { label: 'Per-Trade Risk (1:2)', values: ['$60–$75', '$100–$125', '$300–$375'] },
+              { label: 'Breakeven Trigger', values: ['~$100', '~$150', '~$450'] },
+              { label: 'PA Trail Locks At', values: ['$25,100', '$50,100', '$300,100'] },
+              { label: 'Min Balance for Payout', values: ['$26,600', '$52,600', '—'] },
+              { label: 'Profit Before First Payout', values: ['$1,600', '$2,600', '—'] },
+              { label: 'Qualifying Days', values: ['5 @ $100', '5 @ $200', '—'] },
+              { label: 'Daily Profit Target', values: ['$225', '$375', '$1,125'] },
+              { label: 'Daily Max Loss (HARD)', values: ['-$150', '-$250', '-$750'] },
+              { label: 'Default Instrument', values: ['/MES — 2 (16t stop)', '/MES — 2 (16t stop)', '/ES (MES is under the band)'] },
+              { label: '/MES Targets (Leg 1 / Leg 2)', values: ['+16t / +32t', '+16t / +32t', '+16t / +32t'] },
+              { label: '/ES Contracts (if authorized)', values: ['1', '1', 'Up to 3'] },
+              { label: '/ES Risk at 8 Ticks vs Plan Max', values: ['$100 > $75 max (by choice)', '$100 ≤ $125 max', '$300 for 3 ≤ $375 max'] },
+              { label: '/ES Available During Eval?', values: ['YES', 'YES', 'YES'] },
+              { label: 'Loss Limit', values: ['3 losers = done', '3 losers = done', '3 losers = done'] },
+              { label: 'Cooldown After Loss', values: ['10 min', '10 min', '10 min'] },
+              { label: 'Max Payouts Per PA', values: ['6', '6', '—'] },
+              { label: 'Max Per Payout (Cycle 1)', values: ['$1,000', '$1,500', '—'] },
+              { label: 'Max Total From One PA', values: ['$6,000', '$15,500', '—'] },
+              { label: '30% Consistency Rule (legacy PA)', values: ['Yes', 'Yes', '—'] },
             ]}
           />
         </SectionCard>

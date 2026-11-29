@@ -47,7 +47,7 @@ export function computeSizing(p: {
   // maxContracts is in minis; Apex counts 10 micros per mini.
   let cap = instrument === 'MES' || instrument === 'MNQ' ? maxContracts * 10 : maxContracts
 
-  // /ES rule from the plan: max 1 contract where allowed (both accounts, eval
+  // /ES rule from the plan: plan.es.maxContracts where allowed (all accounts, eval
   // or PA); a 'pa-phase-2' size is blocked in the eval. A tight stop must not
   // talk the sizer past it.
   let esBlocked: string | null = null
@@ -60,7 +60,7 @@ export function computeSizing(p: {
     } else if (plan.es.allowed === 'pa-phase-2') {
       esNote = `PA phase 2 only — trail locked at $${plan.paTrailLocksAt.toLocaleString()} with $1,500+ above it.`
     } else {
-      esNote = `Max 1 ES · ${ES_BRACKET.stopTicks}-tick stop / ${ES_BRACKET.targetTicks}-tick target.`
+      esNote = `Max ${plan.es.maxContracts} ES · ${ES_BRACKET.stopTicks}-tick stop / ${ES_BRACKET.targetTicks}-tick target.`
     }
   }
 

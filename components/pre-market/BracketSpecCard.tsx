@@ -24,7 +24,7 @@ interface BracketLeg {
 }
 
 interface BracketSpec {
-  accountSize: '25K' | '50K'
+  accountSize: '25K' | '50K' | '300K'
   totalContracts: string
   legs: BracketLeg[]
   totalRisk: string
@@ -49,6 +49,14 @@ const BRACKET_SPECS_25K: BracketSpec = {
 
 const BRACKET_SPECS_50K: BracketSpec = {
   accountSize: '50K',
+  totalContracts: '2 MES total',
+  legs: MES_LEGS,
+  totalRisk: '$40 max',
+  totalWin: '$60 max',
+}
+
+const BRACKET_SPECS_300K: BracketSpec = {
+  accountSize: '300K',
   totalContracts: '2 MES total',
   legs: MES_LEGS,
   totalRisk: '$40 max',
@@ -114,9 +122,10 @@ export default function BracketSpecCard() {
       </div>
 
       {/* Two tables — side-by-side on desktop, stacked on mobile */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <BracketTable spec={BRACKET_SPECS_25K} />
         <BracketTable spec={BRACKET_SPECS_50K} />
+        <BracketTable spec={BRACKET_SPECS_300K} />
       </div>
 
       {/* ES warning callout */}
@@ -125,11 +134,10 @@ export default function BracketSpecCard() {
         <p className="text-sm text-amber-200 leading-relaxed">
           <span className="font-semibold">ES only where the plan allows it.</span>{' '}
           An 8-tick ES stop is <span className="font-mono">$100/contract</span>.
-          On the 50K that fits the $100–$125 band — 1 ES, −8t stop ($100),
-          +12t target ($150). On the 25K it is over the $75
-          max, so ES waits until the PA trail locks with{' '}
-          <span className="font-mono">$1,500+</span> above it. No runners: the
-          trail counts open profit.
+          −8t stop, +12t target ($150). 25K: 1 ES, over the $75 max by
+          choice. 50K: 1 ES, inside the $100–$125 band. 300K: up to 3 ES
+          ($300), inside the $300–$375 band. No runners: the trail counts
+          open profit.
         </p>
       </div>
     </section>

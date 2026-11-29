@@ -1,7 +1,9 @@
 // Apex account parameters. The 25K and 50K rows are the LEGACY evaluation
 // rules — the trader's live accounts — per ~/Downloads/trading_plan_apex_50k.pdf
 // and Apex's legacy help-center page: intraday trailing drawdown, no Apex daily
-// loss limit. 100K+ rows are the Apex 4.0 EOD figures (no accounts at those sizes).
+// loss limit. 100K+ rows are the Apex 4.0 EOD figures. A 300K eval was added
+// 2026-11-28 (stored as intraday, like the legacy accounts); its $7,500 drawdown
+// matches the legacy 300K too, so the plan below holds either way.
 //
 // `dll` is Apex's 4.0 EOD daily loss limit; the tracker only shows it for EOD
 // accounts. Legacy (intraday) accounts have no Apex DLL — their daily stop is
@@ -76,6 +78,24 @@ export const TRADING_PLAN = {
     // 1 ES at the 8-tick stop = $100 — inside the $100–$125 band. Eval or PA.
     // (The ATR-under-6 gate was dropped by the trader 2026-11-25.)
     es: { allowed: 'yes' as EsPermission, maxContracts: 1 },
+  },
+  // Added 2026-11-28 for the trader's new 300K eval. No PDF covers it, so it
+  // applies the ratio the 25K and 50K rows share: per-trade max = 5% of the
+  // trailing drawdown, daily stop = 10% (two full-risk losers), daily target =
+  // 15%, breakeven ~6% — all against the $7,500 drawdown.
+  300000: {
+    riskPerTrade: { min: 300, max: 375 },
+    rewardRisk: 2,
+    dailyLossHard: 750,
+    maxLosers: 3,
+    dailyProfitTarget: 1125,
+    breakevenAt: 450,
+    minTradingDays: 0,                  // not confirmed for this account
+    paTrailLocksAt: 300100,
+    // 3 ES at the 8-tick stop = $300, the bottom of the band. The MES bracket's
+    // $40 is ~0.5% of this drawdown — far below the band, so ES is the
+    // natural instrument here.
+    es: { allowed: 'yes' as EsPermission, maxContracts: 3 },
   },
 } as const
 
