@@ -1,4 +1,4 @@
-"""Build the ES Trading Journal user handbook (current as of 2026-11-24)."""
+"""Build the ES Trading Journal user handbook (current as of 2026-11-29: ATR plan, 300K account)."""
 import sys
 from reportlab.lib.pagesizes import letter
 from reportlab.lib import colors
@@ -70,9 +70,9 @@ story.append(Spacer(1, 14))
 story.append(P("A complete guide to the journal for /ES and /MES on Apex legacy accounts: your trading system, your risk "
                "plan, every page, and how to use the data to trade with more discipline.", "subtitle"))
 story.append(Spacer(1, 0.9 * inch))
-cov = [["Production", "es-trading-journal.vercel.app"], ["Edition", "24 November 2026 (replaces the May 2026 handbook)"],
+cov = [["Production", "es-trading-journal.vercel.app"], ["Edition", "29 November 2026: the ATR plan and the 300K account (replaces the 24 November edition)"],
        ["Rules source", "lib/trading-system.ts and lib/apex-config.ts: the app's single source of truth"],
-       ["Accounts covered", "Apex legacy 25K and 50K (eval and PA)"]]
+       ["Accounts covered", "Apex legacy 25K and 50K, and the 300K eval (eval and PA)"]]
 ct = Table([[P(a, "cellb"), P(b, "cell")] for a, b in cov], colWidths=[1.6 * inch, 4.9 * inch])
 ct.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.4, RULE), ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
 story.append(ct); story.append(Spacer(1, 0.8 * inch))
@@ -87,12 +87,12 @@ H1("1. Quick start: the daily loop")
 T("The journal is built around one repeating day. Each step feeds the next, and the weekly review closes the loop.")
 TABLE([["When", "Where", "What you do"],
        ["Before the open", "Pre-Market", "Read the brief (auto-imported from your trading assistant at 08:15 CT, or generate one), "
-        "check headlines and earnings, size the trade with the Position Sizer, and complete the Pre-Session Ritual: read the "
+        "check headlines and earnings, size the trade from the 5m ATR (Position Sizer, or ES_ATR_Levels in TOS), and complete the Pre-Session Ritual: read the "
         "15 rules aloud and tick the 4-item Pre-Open Check."],
        ["During the session", "Dashboard, Framework", "Watch the per-account Risk Rules bars, the Tilt Meter, the Session "
         "Timer and the Coaching Inbox. The Framework page is your rulebook if you need it."],
        ["After trading", "Journal", "Import the day's Tradovate CSV into the right Apex account, then annotate each trade "
-        "(Five-Word Gate, setup, grade, mood, stop and target, MES legs, ATR at entry). Complete the EOD review."],
+        "(Five-Word Gate, setup, grade, mood, stop and target, ATR at entry, T1/T2 fills). Complete the EOD review."],
        ["Any time", "Coach", "Ask questions about your own results; the coach reads your journal instead of guessing."],
        ["Friday 15:00 CT", "Weekly Review", "The week's AI review generates automatically if you have not made one. Read "
         "the compliance section and set next week's focus."],
@@ -153,39 +153,61 @@ B(["Only after a proven 5m break with a real close (not a wick), and only for a 
 # ------------------------------------------------------------ 3 risk plan
 H1("3. Your risk plan")
 T("These numbers come from your trading plan for Apex legacy accounts (intraday trailing drawdown, no Apex daily loss "
-  "limit, so your daily stop is the only one). They apply to the eval and to the PA until the trail locks.")
-TABLE([["", "25K", "50K"],
-       ["Trailing drawdown (intraday, counts open profit)", "$1,500", "$2,500"],
-       ["Eval profit target / minimum days", "$1,500 / 7 days", "$3,000 / none"],
-       ["Per-trade risk (1:2 reward)", "$60 - $75", "$100 - $125"],
-       ["Daily profit target: STOP when hit", "+$225", "+$375"],
-       ["Daily hard dollar stop: STOP when hit", "-$150", "-$250"],
-       ["Loser limit", "<b>Three losers = done</b>", "<b>Three losers = done</b>"],
-       ["Breakeven trigger", "Trade up about $100", "Trade up about $150"],
-       ["PA trail locks at", "$25,100", "$50,100"]],
-      [3.0 * inch, 1.75 * inch, 1.75 * inch])
+  "limit, so your daily stop is the only one). They apply to the eval and to the PA until the trail locks. The 300K eval "
+  "(added 28 November 2026) has no written plan, so it uses the same ratios as the 25K and 50K: 5% / 10% / 15% of the "
+  "trailing drawdown for per-trade risk, daily stop and daily target. Its payout terms and minimum days are not confirmed.")
+TABLE([["", "25K", "50K", "300K"],
+       ["Trailing drawdown (intraday, counts open profit)", "$1,500", "$2,500", "$7,500"],
+       ["Eval profit target / minimum days", "$1,500 / 7 days", "$3,000 / none", "$20,000 / not confirmed"],
+       ["Per-trade risk (1:2 reward)", "$60 - $75", "$100 - $125", "$300 - $375"],
+       ["Daily profit target: STOP when hit", "+$225", "+$375", "+$1,125"],
+       ["Daily hard dollar stop: STOP when hit", "-$150", "-$250", "-$750"],
+       ["Loser limit", "<b>Three losers = done</b>", "<b>Three losers = done</b>", "<b>Three losers = done</b>"],
+       ["Breakeven trigger", "When T1 (+1R) fills", "When T1 (+1R) fills", "When T1 (+1R) fills"],
+       ["PA trail locks at", "$25,100", "$50,100", "$300,100"]],
+      [2.45 * inch, 1.3 * inch, 1.3 * inch, 1.45 * inch])
 CALL("<b>The daily stop has two parts: whichever comes first ends the day.</b> Three losing trades, or the hard dollar stop "
-     "($150 / $250). Two full-risk losers already reach the dollar stop, so the third loser only comes into play when earlier "
+     "($150 / $250 / $750). Two full-risk losers already reach the dollar stop, so the third loser only comes into play when earlier "
      "losses were smaller than full risk. The loser limit was raised from two to three on 24 November 2026; the dollar stop "
      "did not change. Daily limits cover both sessions: hitting the stop at 2 AM ends the whole trading day.")
-H2("Brackets")
-TABLE([["Bracket", "Contracts", "Stop", "Target", "Notes"],
-       ["/MES (default)", "2 MES", "16 ticks each ($40 total)", "Leg 1 +16t ($20), leg 2 +32t ($40)", "Leg 2's stop moves to breakeven when leg 1 fills. Outcomes: -$40, +$20 or +$60"],
-       ["/ES (authorized only)", "1 ES", "8 ticks ($100)", "12 ticks ($150)", "Max 1 ES on either account"]],
-      [1.15 * inch, 0.8 * inch, 1.25 * inch, 1.5 * inch, 1.8 * inch])
-B(["Save both brackets as ATM templates; ticks are never typed during a live setup.",
+H2("ATR brackets")
+T("From 30 November 2026 every account trades an <b>ATR bracket</b> instead of fixed ticks. The stop comes from the market "
+  "and the size comes from the account. It replaced the 2-MES 16-tick bracket and the 8/12-tick /ES bracket, after Friday "
+  "27 November's losers were stopped out by stops about 0.15 of the 5-minute ATR.")
+TABLE([["Part", "Rule"],
+       ["Stop", "1x the 5-minute ATR (14-bar Wilder, the one ES_ATR_Levels prints), rounded up to the tick"],
+       ["Targets", "T1 at 1R, T2 at 2R of that stop: the plan's 1:2 reward"],
+       ["Contracts", "Per-trade max / (stop x $ per point), rounded down. If not even 1 fits, the trade is a <b>SKIP</b>"],
+       ["Exits", "2+ contracts: half at T1, the rest at T2. 1 contract: target T2"],
+       ["Breakeven", "When T1 fills (1 contract: when the trade reaches +1R)"],
+       ["/ES", "Only when the 5m ATR is <b>under 6</b>, behind the same ATR stop and sized by the same budget"]],
+      [1.1 * inch, 5.4 * inch])
+H3("Lookup: contracts at each account's per-trade max")
+TABLE([["5m ATR", "Stop", "T1 / T2", "25K ($75)", "50K ($125)", "300K ($375)"],
+       ["4", "-16t (4 pts)", "+16t / +32t", "3 MES", "6 MES", "18 MES or 1 ES"],
+       ["6", "-24t (6 pts)", "+24t / +48t", "2 MES", "4 MES", "12 MES"],
+       ["8", "-32t (8 pts)", "+32t / +64t", "1 MES", "3 MES", "9 MES"],
+       ["12", "-48t (12 pts)", "+48t / +96t", "1 MES", "2 MES", "6 MES"],
+       ["18", "-72t (18 pts)", "+72t / +144t", "<b>SKIP</b>", "1 MES", "4 MES"]],
+      [0.7 * inch, 1.05 * inch, 1.15 * inch, 1.0 * inch, 1.1 * inch, 1.5 * inch])
+B(["Read the size off ES_ATR_Levels or the Position Sizer before entry. The ticks change with ATR, so set the bracket from "
+   "the label, never from memory.",
+   "On the 25K and 50K one /ES never fits behind an ATR stop (it would need an ATR of 1.5 or 2.5 or less), so they trade "
+   "/MES. In practice /ES is the 300K's, at ATR under 6.",
+   "Quiet days size up: at a 3-point ATR the 25K takes 5 MES. The dollar risk is the same as any other trade.",
    "Never trade /MES and /ES at the same time: you are always in one bracket.",
-   "On the 25K, one /ES loser uses $100 of the $150 daily stop. That is your deliberate choice, not a violation.",
-   "Since 24 November 2026 the daily loss limit and profit target are hard limits in Tradovate. The three-loser rule and the "
-   "/ES contract max are <b>not</b> platform-enforced: they rest on you."])
+   "Since 24 November 2026 the daily loss limit and profit target are hard limits in Tradovate. The three-loser rule, the "
+   "ATR stop and the /ES rules are <b>not</b> platform-enforced: they rest on you.",
+   "Trades before 30 November are judged by the fixed brackets they were taken under, not by the ATR plan."])
 H2("Kill switch rules (no exceptions)")
 B(["Hit the daily profit target: stop trading, the day is done. Hit the daily max loss: stop, the day is done.",
    "Three losers or the hard dollar stop: stop trading, the day is done. No re-entries after a max-loss morning.",
    "Never increase size to catch up after a red day. Position size is locked at session start.",
-   "Take profit at the fixed target, no runners: the trail counts open profit, so a winner that comes back raises the floor.",
+   "Take profit at T1 / T2, no runners: the trail counts open profit, so a winner that comes back raises the floor.",
+   "The stop is the ATR stop, set before entry: never tighter, never widened. SKIP when one contract does not fit.",
    "A 10-minute cooldown after every loss. Two-strike rule: a setup that fails twice in a row is done for the day.",
    "No trades during FOMC, CPI, NFP or other major scheduled news. Never widen a stop. Never add to a loser.",
-   "/ES only when every /ES condition is met; missing any one means /MES.",
+   "/ES only when the 5m ATR is under 6 and one ES fits the budget; otherwise /MES.",
    "<b>Post-loss day:</b> after a losing day, trade half base size for the next session (toggle it in Settings)."])
 
 # ------------------------------------------------------------ 4 pre-market
@@ -198,10 +220,11 @@ B(["<b>Today's Brief:</b> an AI pre-market brief with market condition, price lo
    "<b>Recent Headlines</b> (SPY and the Mag 7, from Polygon) and <b>Upcoming Earnings</b> (next 7 days, BMO/AMC). "
    "Headlines are fed into the brief automatically.",
    "<b>Market State:</b> yesterday's high/low/close, last price, and the opening range (ORH/ORL) once it forms.",
-   "<b>Position Sizer:</b> sizes a trade from your plan's per-trade risk for the selected account size.",
-   "<b>Bracket Spec</b> and <b>A+ Playbook</b> cards: your brackets and the A+ checklist as a quick reference.",
-   "<b>Pre-Session Ritual:</b> the 15 rules, read aloud, then the 4-item Pre-Open Check: rules read out loud, bracket "
-   "template loaded and tested, daily targets and limits written down, not trading to recover yesterday's losses. Until "
+   "<b>Position Sizer:</b> enter the 5m ATR and it gives the stop and targets in ticks, contracts at the account's base and "
+   "max risk (or SKIP), and whether /ES is allowed.",
+   "<b>ATR Bracket Specs</b> and <b>A+ Playbook</b> cards: the ATR lookup for every account and the A+ checklist as a quick reference.",
+   "<b>Pre-Session Ritual:</b> the 15 rules, read aloud, then the 4-item Pre-Open Check: rules read out loud, ES_ATR_Levels "
+   "on the chart with the 5m ATR warmed up, daily targets and limits written down, not trading to recover yesterday's losses. Until "
    "it is done, a weekday banner on the Dashboard reminds you."])
 
 # ------------------------------------------------------------ 5 journal
@@ -227,8 +250,9 @@ T("Click <b>Annotate</b>. The <b>Five-Word Gate</b> comes first: Bias, Setup, Tr
 TABLE([["Field", "Why it matters"],
        ["Setup tag, grade, mood", "Drive the setup matrix, Trade DNA, compliance score, tilt meter and emotion charts"],
        ["Stop and target", "Required. Give R-multiples, planned vs actual R:R, and the R distribution in Reports"],
-       ["First / second contract hit TP?", "For the /MES bracket: records -$40, +$20 or +$60 outcomes and feeds the Target Hit Rate card"],
-       ["ATR at entry", "Volatility at entry; flags a stop that looks mistyped (far wider than ATR)"],
+       ["First / second contract hit TP?", "For split trades: did T1 and T2 fill? Feeds the Target Hit Rate card"],
+       ["ATR at entry", "The 5m ATR when you entered. Record it on every trade: the day-rule check uses it to confirm the stop "
+                        "was the ATR stop and /ES was under ATR 6. Without it those checks show as unverified"],
        ["MAE / MFE", "How far the trade went against and for you. Filled automatically where excursion data is available"],
        ["Account", "Which Apex account; drives per-account risk bars and day rules"],
        ["Tags, notes, voice, screenshots", "Free-form context; tags are searchable and appear in AI reviews"]],
@@ -251,7 +275,7 @@ TABLE([["Card", "What it tells you"],
        ["Discipline Score", "Today's auto-saved score across setup, emotion, prep and grade"],
        ["Off-System Damage", "Month-to-date count and net P&amp;L of F-graded trades: what breaking the system cost"],
        ["Loss Autopsy", "Reversal losses (trades that were green first) vs straight losses, and green given up"],
-       ["Target Hit Rate", "How often /MES leg 1 (TP1) and leg 2 (TP2) reach their targets"],
+       ["Target Hit Rate", "How often the first contract (TP1) and the second (TP2) reach their targets"],
        ["Eval Pass Odds", "The latest Monte Carlo pass probability, with a rerun link"],
        ["Equity, calendar, heatmap", "All-time and weekly equity curves, a 3-month P&amp;L calendar, a session heatmap by CT hour"],
        ["Emotion Breakdown", "Trade count and average P&amp;L by mood"],
@@ -296,8 +320,8 @@ B(["Add each account with its name, Tradovate account id, size, mode (eval or PA
    "payout-qualifying days against the payout rules.",
    "Legacy accounts trail intraday: update the current balance after each session."])
 H2("Framework")
-T("Your full rulebook as a page: account parameters, position structure, /ES authorization, bracket specifications, daily "
-  "limits, session structure, kill switch rules, payout caps by cycle, and a 25K vs 50K side-by-side. Its golden rule: "
+T("Your full rulebook as a page: account parameters, position structure, /ES authorization, ATR bracket specifications, daily "
+  "limits, session structure, kill switch rules, payout caps by cycle, and a 25K vs 50K vs 300K side-by-side. Its golden rule: "
   "<i>this is a business; policies are not negotiated in the moment.</i>")
 TABLE([["Payouts (legacy PA)", "25K", "50K"],
        ["Minimum balance to request", "$26,600", "$52,600"],
@@ -340,11 +364,12 @@ TABLE([["Tool", "What it does"],
        ["Apex Eval Simulator", "Monte Carlo pass probability for an evaluation from your real R-multiples over 120 trading "
                                "days: pass, fail, timeout, median days to pass, equity percentiles, and a risk-per-trade "
                                "comparison. Options apply the plan's daily rules (dollar stop, three losers, profit "
-                               "target), size trades to the plan, and assume the 8/12 /ES bracket"],
+                               "target), size trades to the plan, and assume the old 8/12 /ES bracket (not yet moved to ATR stops)"],
        ["Plan Replay", "Your real trades re-run under the plan's daily rules: the hard dollar stop, the loser limit and the "
-                       "profit target. Shows the losses the plan would have avoided and the wins it would have cut"],
+                       "profit target. Shows the losses the plan would have avoided and the wins it would have cut, and flags "
+                       "size and risk breaches (ATR rules from 30 November, bracket rules before)"],
        ["Bracket Sweep", "Replays logged trades against hypothetical stop/target brackets using recorded MAE/MFE, as an "
-                         "expectancy heatmap with every trade as 1 ES in ticks, against your current live bracket"]],
+                         "expectancy heatmap with every trade as 1 ES in fixed ticks, against the old 8/12 bracket"]],
       [1.7 * inch, 4.8 * inch])
 CALL("<b>Read simulations with care.</b> They resample your own history, so they are only as honest as your grades and "
      "only as large as your sample. Small samples and a single market regime can make any number look better or worse than "
@@ -356,7 +381,7 @@ TABLE([["Section", "Notes"],
        ["Broker Sync", "Shows the Tradovate connection. Trades come in by CSV import; the scheduled sync is off on purpose (see part 5)"],
        ["Apex Account Type", "Quick-select a preset to fill hard stop, soft stop and default risk"],
        ["Post-Loss Day", "Turn on after a losing day: the Dashboard shows a half-size banner for the session"],
-       ["Risk Rules", "Max daily loss, max consecutive losses and default risk. Accounts with a written plan (25K, 50K) "
+       ["Risk Rules", "Max daily loss, max consecutive losses and default risk. Accounts with a written plan (25K, 50K, 300K) "
                       "use the plan instead; these values are the fallback for accounts without one"],
        ["Pre-Session Checklist", "Your reorderable checklist, starting from the system's hard-rule items"],
        ["Session Close Reminder", "A browser notification at 3:15 PM CT"],
@@ -385,10 +410,11 @@ CALL("<b>Judge levels and setups by outcome in R, not by how often price touches
 H1("14. Glossary")
 TABLE([["Term", "Meaning"],
        ["Apex legacy", "Your accounts' rules: intraday trailing drawdown that counts open profit, no Apex daily loss limit"],
-       ["ATR at entry", "Volatility when you entered; used to sanity-check your stop"],
-       ["Breakeven trigger", "Profit at which the stop moves to entry (about $100 on 25K, $150 on 50K)"],
+       ["ATR at entry", "The 5m ATR (14-bar Wilder) when you entered; sets the plan's stop and decides the /ES gate"],
+       ["ATR stop", "1x the 5m ATR, rounded up to the tick: the plan's stop on every trade from 30 November 2026"],
+       ["Breakeven trigger", "The stop moves to entry when T1 fills (1 contract: at +1R)"],
        ["Compliance score", "Share of the week's trades that respected the full rules framework"],
-       ["Daily hard stop", "The dollar loss that ends the day: $150 (25K), $250 (50K); enforced in Tradovate"],
+       ["Daily hard stop", "The dollar loss that ends the day: $150 (25K), $250 (50K), $750 (300K); enforced in Tradovate"],
        ["Loser limit", "Three losing trades end the day; not platform-enforced"],
        ["MAE / MFE", "Maximum adverse / favorable excursion: how far a trade went against / for you"],
        ["Off-system (F)", "A trade outside your plan; tracked separately as off-system damage"],
@@ -397,7 +423,8 @@ TABLE([["Term", "Meaning"],
        ["Post-loss day", "The session after a losing day: half base size"],
        ["Profit factor", "Gross wins divided by gross losses; above 1.0 is profitable"],
        ["R / R-multiple", "A result measured in units of the risk taken; +2R made twice the risk"],
-       ["Trail lock", "The PA trailing floor stops rising at start + $100 ($25,100 / $50,100)"],
+       ["SKIP", "Not even one contract fits the per-trade max behind the ATR stop: no trade on that account"],
+       ["Trail lock", "The PA trailing floor stops rising at start + $100 ($25,100 / $50,100 / $300,100)"],
        ["Two-strike rule", "A setup that fails twice in a row is done for the day"]],
       [1.6 * inch, 4.9 * inch])
 
