@@ -1,4 +1,4 @@
-import { buildRSamples, buildPlanSizedSamples, POINT_VALUES, type SampleTrade } from '../lib/eval-samples.ts'
+import { buildRSamples, buildPlanSizedSamples, planStopPoints, POINT_VALUES, type SampleTrade } from '../lib/eval-samples.ts'
 
 let failures = 0
 function check(label: string, actual: unknown, expected: unknown) {
@@ -114,30 +114,37 @@ for (const bad of [0, -500, NaN]) {
 
 check('empty input', buildRSamples([], RISK), [])
 
-// ── Plan-sized samples: points per contract over the plan's 2-point stop ──
+// ── Plan-sized samples: points per contract over each trade's 1x ATR stop ──
+check('plan stop: 8.22 ATR rounds UP to 8.25', planStopPoints(8.22), 8.25)
+check('plan stop: 5 ATR stays 5', planStopPoints(5), 5)
+const planFixture: SampleTrade[] = [
+  { net_pnl: 250,  quantity: 1, instrument: 'ES',  mfe: 7,    atr_at_entry: 4.9 },  // stop 5: +5 pt = +1R
+  { net_pnl: -500, quantity: 2, instrument: 'ES',  mfe: 1,    atr_at_entry: 2.4 },  // stop 2.5: -5 pt/contract = -2R
+  { net_pnl: 750,  quantity: 1, instrument: 'ES',  mfe: 16,   atr_at_entry: 4.9 },  // +15 pt = +3R
+  { net_pnl: 41.25, quantity: 1, instrument: 'MES', mfe: null, atr_at_entry: 8.22 }, // +8.25 pt = +1R
+  { net_pnl: 100,  quantity: 1, instrument: 'ES',  mfe: 3,    atr_at_entry: null }, // no ATR: dropped
+]
 {
-  const s = buildPlanSizedSamples(fixture)
-  // 1 MES, +$1 → 0.2 pt → 0.1R. 1 ES, +$250 → 5 pt → 2.5R. 2 ES, -$500 → -5 pt/contract → -2.5R.
-  check('plan: MES +$1 = 0.1R', round(s[0].r), 0.1)
-  check('plan: ES +$250 = 2.5R', round(s[2].r), 2.5)
-  check('plan: 2 ES -$500 = -2.5R (per contract)', round(s[3].r), -2.5)
-  check('plan: MNQ 2 contracts -$40 = -5R', round(s[6].r), -5)
-  check('plan: mfeR = mfe points / 2', s.map(x => x.mfeR === null ? null : round(x.mfeR)), [0.375, 0.125, 3.5, 1, null, 30.5, null])
+  const s = buildPlanSizedSamples(planFixture)
+  check('plan: a trade with no ATR is dropped, never guessed', s.length, 4)
+  check('plan: r over each trade\'s own ATR stop', s.map(x => round(x.r)), [1, -2, 3, 1])
+  check('plan: mfeR = mfe points / ATR stop', s.map(x => x.mfeR === null ? null : round(x.mfeR)), [1.4, 0.4, 3.2, null])
 }
 // Size-independence: the same per-contract result at 1 or 4 contracts is the same R.
 check('plan: 4 ES +$1,000 equals 1 ES +$250',
-  buildPlanSizedSamples([{ net_pnl: 1000, quantity: 4, instrument: 'ES', mfe: 5 }])[0],
-  buildPlanSizedSamples([{ net_pnl: 250, quantity: 1, instrument: 'ES', mfe: 5 }])[0])
+  buildPlanSizedSamples([{ net_pnl: 1000, quantity: 4, instrument: 'ES', mfe: 5, atr_at_entry: 4.9 }])[0],
+  buildPlanSizedSamples([{ net_pnl: 250, quantity: 1, instrument: 'ES', mfe: 5, atr_at_entry: 4.9 }])[0])
 {
-  // Bracket: -2.5R loser clipped to -1R, +2.5R winner to +1.5R, MFE 30.5R capped at 1.5R.
-  const b = buildPlanSizedSamples(fixture, { bracket: true })
-  check('bracket: loser past the stop clipped to -1R', round(b[3].r), -1)
-  check('bracket: winner past the target clipped to +1.5R (12 ticks)', round(b[2].r), 1.5)
-  check('bracket: small trade inside the bracket unchanged', round(b[0].r), 0.1)
-  check('bracket: open profit capped at the target', b.map(x => x.mfeR === null ? null : round(x.mfeR)), [0.375, 0.125, 1.5, 1, null, 1.5, null])
+  // Bracket: -2R loser clipped to -1R, +3R winner to +2R, open profit capped at 2R.
+  const b = buildPlanSizedSamples(planFixture, { bracket: true })
+  check('bracket: loser past the ATR stop clipped to -1R', round(b[1].r), -1)
+  check('bracket: winner past T2 clipped to +2R', round(b[2].r), 2)
+  check('bracket: trade inside the bracket unchanged', round(b[0].r), 1)
+  check('bracket: open profit capped at T2', b.map(x => x.mfeR === null ? null : round(x.mfeR)), [1.4, 0.4, 2, null])
 }
 check('plan: missing quantity counts as 1 contract',
-  round(buildPlanSizedSamples([{ net_pnl: 100, quantity: null, instrument: 'ES', mfe: null }])[0].r), 1)
+  round(buildPlanSizedSamples([{ net_pnl: 250, quantity: null, instrument: 'ES', mfe: null, atr_at_entry: 4.9 }])[0].r), 1)
+check('plan: no fixture without an ATR survives', buildPlanSizedSamples(fixture), [])
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`)
 process.exit(failures === 0 ? 0 : 1)

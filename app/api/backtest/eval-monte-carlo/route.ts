@@ -385,10 +385,11 @@ export async function POST(request: NextRequest) {
 
     // Fetch live trades. stop_loss is deliberately not selected: see the
     // header of lib/eval-samples.ts for why per-trade stop risk is not a
-    // usable denominator on this account.
+    // usable denominator on this account. atr_at_entry is — plan sizing uses
+    // only trades that have it, so its coverage is 100% by construction.
     const { data: liveTrades } = await supabase
       .from('trades')
-      .select('net_pnl, quantity, instrument, mfe, date')
+      .select('net_pnl, quantity, instrument, mfe, atr_at_entry, date')
       .eq('user_id', user.id)
 
     type RawRow = SampleTrade & { date: string | null }
@@ -397,22 +398,26 @@ export async function POST(request: NextRequest) {
 
     const usableTrades = rawTrades.filter(t => t.net_pnl != null)
 
-    // 'plan' (default): every trade re-sized to the plan's fixed risk behind an
-    // 8-tick stop, so the odds describe the plan rather than past sizing.
-    // 'actual': replay the realized dollars as traded (lib/eval-samples).
+    // 'plan' (default): every trade re-sized to the plan's fixed risk behind
+    // its own 1x 5m ATR stop, so the odds describe the plan rather than past
+    // sizing; trades with no ATR at entry are left out. 'actual': replay the
+    // realized dollars as traded (lib/eval-samples).
     const sizing: 'plan' | 'actual' = body.sizing === 'actual' ? 'actual' : 'plan'
-    // Plan sizing only: assume the 8-tick / +12-tick bracket held (clip to
-    // [-1R, +PLAN_TARGET_R] — the /ES 8/12 bracket). Off by default — the
-    // history has stops wider than 8 ticks.
+    // Plan sizing only: assume the ATR bracket held (clip to
+    // [-1R, +PLAN_TARGET_R] — the 1x ATR stop, 2R target). Off by default —
+    // the history has exits past the ATR stop.
     const bracket = sizing === 'plan' && body.bracket === true
     const samples: RSample[] = sizing === 'plan'
       ? buildPlanSizedSamples(usableTrades, { bracket })
       : buildRSamples(usableTrades, input.riskPerTrade)
     const excursionCount = samples.filter(s => s.mfeR !== null).length
 
+    const noAtr = usableTrades.length - samples.length // plan sizing drops trades with no ATR; 0 otherwise
     if (samples.length < 5) {
       return NextResponse.json(
-        { error: 'Need at least 5 trades with P&L to build R distribution' },
+        { error: sizing === 'plan'
+          ? `Need at least 5 trades with P&L and an ATR at entry to size them to the plan (have ${samples.length}) — log the ATR, or turn plan sizing off`
+          : 'Need at least 5 trades with P&L to build R distribution' },
         { status: 400 }
       )
     }
@@ -420,10 +425,11 @@ export async function POST(request: NextRequest) {
     const riskInferenceNote =
       (sizing === 'plan'
         ? `Sized to the plan: each of ${samples.length} trades re-scaled to its points per contract, ` +
-          `risking $${input.riskPerTrade} behind the plan's 8-tick stop — past contract counts are ignored. ` +
+          `risking $${input.riskPerTrade} behind its own 1× 5m ATR stop — past contract counts are ignored. ` +
+          (noAtr > 0 ? `${noAtr} trade${noAtr === 1 ? '' : 's'} with no ATR at entry left out (no ATR stop to size against). ` : '') +
           (bracket
             ? `Bracket assumed to hold: every trade clipped to −1R…+${PLAN_TARGET_R}R (optimistic — it credits stops you did not always take). `
-            : `Losses are kept as actually taken, including ${samples.filter(s => s.r < -1).length} past the 8-tick stop. `)
+            : `Losses are kept as actually taken, including ${samples.filter(s => s.r < -1).length} past the ATR stop. `)
         : `Replays realized net P&L across all ${samples.length} trades as actually sized; ` +
           `$${input.riskPerTrade}/trade scales position size uniformly. `) +
       (excursionCount === samples.length

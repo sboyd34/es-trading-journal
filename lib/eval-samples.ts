@@ -61,47 +61,61 @@ export interface SampleTrade {
   instrument: string | null
   /** Maximum favorable excursion in POINTS (always positive). */
   mfe: number | null
+  /** 5m ATR at entry in points; plan sizing needs it (see below). */
+  atr_at_entry?: number | null
 }
 
 // PLAN-SIZED SAMPLES — "if I trade the plan's size, what are my odds?"
 //
 // The dollar replay above inherits whatever size was traded: three 4-contract
-// ES winners can carry a whole sample. The trading plan instead risks a FIXED
-// amount behind an 8-tick (2-point) stop — 1 ES or 12 MES on the 50K, 7 MES on
-// the 25K. So this expresses every trade in points captured PER CONTRACT and
-// measures it against that same 2-point stop:
+// ES winners can carry a whole sample. The ATR plan instead risks a FIXED
+// amount behind a stop of 1x the 5m ATR at entry, rounded up to the tick. So
+// this expresses every trade in points captured PER CONTRACT and measures it
+// against THAT trade's ATR stop:
 //
-//   r    = net_pnl / (quantity × point value) / 2
-//   mfeR = mfe (points, per contract) / 2
+//   r    = net_pnl / (quantity x point value) / atrStop
+//   mfeR = mfe (points, per contract) / atrStop
 //
-// One uniform denominator for every trade (contract size, then the fixed
-// stop) — not per-trade stops, which the header above rules out. simulate()
-// then multiplies by riskPerTrade, the dollar value of that 2-point stop at
-// plan size, so riskPerTrade means exactly what it means in the plan.
-export const PLAN_STOP_POINTS = 2 // the plan bracket's 8-tick stop
-// The plan's /ES target in R: 12 ticks / 8-tick stop = 1.5R, no runners.
-// MIRRORS ES_BRACKET in lib/apex-config.ts — this module stays dependency-free
-// so its test runs under bare node; change both together.
-export const PLAN_TARGET_R = 1.5
+// That is a per-trade denominator, which the header above forbids unless
+// coverage is 100%. It is: a trade with no ATR at entry has no ATR stop, so it
+// is left out of the sample entirely (never given a guessed one), and every
+// sample that remains is measured the same way. simulate() then multiplies by
+// riskPerTrade, the plan's dollar risk behind that stop, so riskPerTrade means
+// exactly what it means in the plan.
+//
+// MIRRORS ATR_PLAN in lib/apex-config.ts (1x ATR stop rounded up to the 0.25
+// tick, 2R final target) — this module stays dependency-free so its test runs
+// under bare node; change both together.
+const TICK = 0.25
+export const PLAN_STOP_ATR_MULT = 1
+export const PLAN_TARGET_R = 2
 
-// `bracket`: assume the plan's bracket held — every trade clipped to
-// [-1R, +PLAN_TARGET_R], and open profit capped at that target. Off by default,
-// because the history shows stops wider than 8 ticks; on, it answers "what
-// if I honor the stop?" (optimistic: a winner whose MAE would have touched
-// the stop is still counted as a winner when its MAE is unrecorded).
+export function planStopPoints(atr: number): number {
+  return Math.ceil((atr * PLAN_STOP_ATR_MULT) / TICK - 1e-9) * TICK
+}
+
+// `bracket`: assume the ATR bracket held — every trade clipped to
+// [-1R, +PLAN_TARGET_R], and open profit capped at that target. Off by
+// default, because the history shows exits past the ATR stop; on, it answers
+// "what if I honor the stop?" (optimistic: a winner whose MAE would have
+// touched the stop is still counted as a winner when its MAE is unrecorded).
+// Trades without an ATR at entry are dropped — see above.
 export function buildPlanSizedSamples(
   trades: SampleTrade[],
   opts: { bracket?: boolean } = {},
 ): RSample[] {
-  return trades.map(t => {
-    const pv = POINT_VALUES[t.instrument ?? 'ES'] ?? 50
-    const contracts = t.quantity && t.quantity > 0 ? t.quantity : 1
-    const r = t.net_pnl / (contracts * pv) / PLAN_STOP_POINTS
-    const mfeR = t.mfe != null ? t.mfe / PLAN_STOP_POINTS : null
-    return opts.bracket
-      ? { r: Math.min(Math.max(r, -1), PLAN_TARGET_R), mfeR: mfeR === null ? null : Math.min(mfeR, PLAN_TARGET_R) }
-      : { r, mfeR }
-  })
+  return trades
+    .filter(t => t.atr_at_entry != null && t.atr_at_entry > 0)
+    .map(t => {
+      const pv = POINT_VALUES[t.instrument ?? 'ES'] ?? 50
+      const contracts = t.quantity && t.quantity > 0 ? t.quantity : 1
+      const stop = planStopPoints(t.atr_at_entry as number)
+      const r = t.net_pnl / (contracts * pv) / stop
+      const mfeR = t.mfe != null ? t.mfe / stop : null
+      return opts.bracket
+        ? { r: Math.min(Math.max(r, -1), PLAN_TARGET_R), mfeR: mfeR === null ? null : Math.min(mfeR, PLAN_TARGET_R) }
+        : { r, mfeR }
+    })
 }
 
 export function buildRSamples(trades: SampleTrade[], riskPerTrade: number): RSample[] {

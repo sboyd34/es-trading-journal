@@ -77,7 +77,7 @@ export default function EvalPage() {
   const [applyPlanRules,   setApplyPlanRules]    = useState(true)
   // Re-size every trade to the plan's fixed risk (vs replaying past sizing)
   const [planSizing,       setPlanSizing]        = useState(true)
-  // Assume the /ES 8-tick / 12-tick bracket held (plan sizing only) — off shows
+  // Assume the ATR bracket (1x ATR stop, 2R) held (plan sizing only) — off shows
   // losses as actually taken
   const [assumeBracket,    setAssumeBracket]     = useState(false)
 
@@ -198,7 +198,7 @@ export default function EvalPage() {
               className="h-4 w-4 accent-blue-600"
             />
             Size trades to the plan
-            <span className="text-xs text-gray-500">(risk per trade behind an 8-tick stop — off replays past sizing)</span>
+            <span className="text-xs text-gray-500">(risk per trade behind each trade&apos;s 1× ATR stop; trades with no ATR left out — off replays past sizing)</span>
           </label>
           <label className={cn('flex items-center gap-2 text-sm cursor-pointer select-none', planSizing ? 'text-gray-300' : 'text-gray-600')}>
             <input
@@ -208,7 +208,7 @@ export default function EvalPage() {
               onChange={(e) => setAssumeBracket(e.target.checked)}
               className="h-4 w-4 accent-blue-600"
             />
-            Assume the 8/12 bracket held
+            Assume the ATR bracket held
             <span className="text-xs text-gray-500">(clip every trade to −1R…+{PLAN_TARGET_R}R — what honoring the stop is worth)</span>
           </label>
           <button
