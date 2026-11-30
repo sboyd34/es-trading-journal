@@ -364,12 +364,16 @@ TABLE([["Tool", "What it does"],
        ["Apex Eval Simulator", "Monte Carlo pass probability for an evaluation from your real R-multiples over 120 trading "
                                "days: pass, fail, timeout, median days to pass, equity percentiles, and a risk-per-trade "
                                "comparison. Options apply the plan's daily rules (dollar stop, three losers, profit "
-                               "target), size trades to the plan, and assume the old 8/12 /ES bracket (not yet moved to ATR stops)"],
+                               "target), size each trade to the plan behind its own 1x ATR stop (trades with no ATR at "
+                               "entry are left out), and assume that ATR bracket held"],
        ["Plan Replay", "Your real trades re-run under the plan's daily rules: the hard dollar stop, the loser limit and the "
                        "profit target. Shows the losses the plan would have avoided and the wins it would have cut, and flags "
-                       "size and risk breaches (ATR rules from 30 November, bracket rules before)"],
-       ["Bracket Sweep", "Replays logged trades against hypothetical stop/target brackets using recorded MAE/MFE, as an "
-                         "expectancy heatmap with every trade as 1 ES in fixed ticks, against the old 8/12 bracket"]],
+                       "size and risk breaches (ATR rules from 30 November, bracket rules before). Its bracket what-if "
+                       "replays each trade on its own ATR stop, MES sized to the chosen account"],
+       ["Bracket Sweep", "Replays logged trades against ATR brackets using recorded MAE/MFE, as an expectancy heatmap: "
+                         "stop 0.5-1.5x each trade's 5m ATR against targets of 1R-3R, MES sized to the chosen account, "
+                         "with the plan's 1x / 2R cell outlined. Trades with no ATR at entry are left out; a stop too "
+                         "wide for 1 MES is the plan's SKIP"]],
       [1.7 * inch, 4.8 * inch])
 CALL("<b>Read simulations with care.</b> They resample your own history, so they are only as honest as your grades and "
      "only as large as your sample. Small samples and a single market regime can make any number look better or worse than "
