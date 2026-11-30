@@ -23,12 +23,8 @@ export const APEX_CONFIGS = {
 export type AccountSize = keyof typeof APEX_CONFIGS
 export const ACCOUNT_SIZES = [25000, 50000, 100000, 150000, 250000, 300000] as const satisfies readonly AccountSize[]
 
-// The /ES bracket: 8-tick stop ($100 on 1 ES), 12-tick target ($150) — 1:1.5.
-// Set 2026-11-24 from the trader's own data: ES winners cluster at exactly +12
-// ticks and 8/12 is the best-supported bracket in the sweep. (MES brackets on
-// the Framework page are separate.) lib/eval-samples.ts keeps a mirror of the
-// target as PLAN_TARGET_R — it must stay dependency-free; change both together.
-export const ES_BRACKET = { stopTicks: 8, targetTicks: 12 } as const
+// (The /ES 8-tick / 12-tick bracket, set 2026-11-24, was removed once the
+// backtest tools moved to ATR stops — nothing else read it.)
 
 // The /MES bracket, both accounts (set 2026-11-24): 2 contracts, each behind a
 // 16-tick stop ($20 each, $40 total); leg 1 targets +16 ticks ($20), leg 2
@@ -44,9 +40,9 @@ export const MES_BRACKET = {
   targetTicks: [16, 32],
   breakevenAfterLeg1: true,
 } as const
-// ES_BRACKET and MES_BRACKET are RETIRED for live trading as of
-// ATR_PLAN.adoptedOn. They stay for the backtest tools (Bracket Sweep, Plan
-// Replay what-if, eval Monte Carlo) and for checking trades taken before then.
+// MES_BRACKET is RETIRED for live trading as of ATR_PLAN.adoptedOn. It stays
+// only for checking trades taken before then (lib/account-day-rules.ts); the
+// backtest tools model ATR stops (lib/bracket-whatif.ts, lib/eval-samples.ts).
 
 // The ATR plan (adopted by the trader 2026-11-29), replacing the fixed
 // brackets on every account. The stop comes from the market, the size from
@@ -71,8 +67,9 @@ export const ATR_PLAN = {
 
 const TICK = 0.25   // ES and MES
 
-export function atrStopPoints(atr: number): number {
-  return Math.ceil((atr * ATR_PLAN.stopAtrMult) / TICK - 1e-9) * TICK
+// `mult` defaults to the plan's; the backtest tools pass others to compare.
+export function atrStopPoints(atr: number, mult: number = ATR_PLAN.stopAtrMult): number {
+  return Math.ceil((atr * mult) / TICK - 1e-9) * TICK
 }
 
 export interface AtrSize {

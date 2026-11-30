@@ -5,8 +5,8 @@ import { createClient } from '@/lib/supabase/client'
 import { cn, formatCurrency } from '@/lib/utils'
 import { ctTimeLabel } from '@/lib/trade-flags'
 import { replayPlan } from '@/lib/plan-replay'
-import { bracketWhatIf } from '@/lib/bracket-whatif'
-import { ES_BRACKET } from '@/lib/apex-config'
+import { bracketWhatIf, PLAN_STOP_MULT, PLAN_TARGET_R } from '@/lib/bracket-whatif'
+import { planFor, type PlanSize } from '@/lib/apex-config'
 import { feeForContracts } from '@/lib/tradovate-parser'
 import type { ApexAccount, Trade } from '@/types'
 import { ChevronDown, ChevronRight, ShieldCheck } from 'lucide-react'
@@ -28,21 +28,26 @@ function Stat({ label, value, tone, sub }: { label: string; value: string; tone?
 
 const signed = (v: number) => `${v >= 0 ? '+' : '−'}${formatCurrency(Math.abs(v))}`
 
-const BRACKET_PRESETS: [number, number][] = [[8, 8], [8, 12], [8, 16], [6, 12]]
-const ES_FEE = feeForContracts('ES', 1)
+// [ATR stop multiple, target in R]; the first is the plan (ATR_PLAN).
+const BRACKET_PRESETS: [number, number][] = [[PLAN_STOP_MULT, PLAN_TARGET_R], [1, 1], [1.5, 2], [0.5, 2]]
+const ACCOUNT_PRESETS: PlanSize[] = [25000, 50000, 300000]
+const MES_FEE = feeForContracts('MES', 1)
 
-// Every trade replayed as 1 ES under a fixed stop/target (lib/bracket-whatif).
-// Shows a range, because the journal only partly knows each trade's path.
+// Every trade replayed under an ATR bracket — stop = k x its own 5m ATR,
+// target = R x stop, MES sized to the account's per-trade max
+// (lib/bracket-whatif). Shows a range, because the journal only partly knows
+// each trade's path.
 function BracketWhatIfCard({ trades }: { trades: Trade[] }) {
-  // Opens on the plan's /ES bracket.
-  const [stopTicks, setStopTicks] = useState<number>(ES_BRACKET.stopTicks)
-  const [targetTicks, setTargetTicks] = useState<number>(ES_BRACKET.targetTicks)
-  const clampTicks = (v: number) => Math.min(Math.max(Math.round(v) || 1, 1), 80)
+  // Opens on the ATR plan, 50K.
+  const [stopMult, setStopMult] = useState<number>(PLAN_STOP_MULT)
+  const [targetR, setTargetR] = useState<number>(PLAN_TARGET_R)
+  const [size, setSize] = useState<PlanSize>(50000)
+  const budget = planFor(size).riskPerTrade.max
+  const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(Number.isFinite(v) ? v : lo, lo), hi)
 
-  const w = useMemo(() => bracketWhatIf(trades, stopTicks, targetTicks, { fee: ES_FEE }), [trades, stopTicks, targetTicks])
-  const actualAt1 = useMemo(
-    () => trades.reduce((s, t) => s + (t.direction === 'long' ? 1 : -1) * (t.exit_price - t.entry_price) * 50 - ES_FEE, 0),
-    [trades],
+  const w = useMemo(
+    () => bracketWhatIf(trades, stopMult, targetR, { budget, feePerContract: MES_FEE }),
+    [trades, stopMult, targetR, budget],
   )
   const unknown = w.orderUnknown + w.exitedEarly
 
@@ -50,34 +55,46 @@ function BracketWhatIfCard({ trades }: { trades: Trade[] }) {
     <div className="bg-gray-800/50 border border-gray-700/50 rounded-xl p-5 space-y-4">
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-gray-200">Bracket what-if — every trade as 1 ES</h3>
+          <h3 className="text-sm font-semibold text-gray-200">Bracket what-if — every trade on its ATR stop</h3>
           <p className="text-xs text-gray-500 mt-0.5">
-            Win {signed(w.winPnl)} · loss {signed(w.lossPnl)} (incl. ${ES_FEE.toFixed(2)} fee) · break-even win rate {w.breakevenRate.toFixed(1)}%
+            Stop {stopMult}× its 5m ATR · target {targetR}R · MES sized to ${budget}/trade on the {size / 1000}K
+            (incl. ${MES_FEE.toFixed(2)}/contract fee) · break-even win rate {w.breakevenRate.toFixed(1)}%
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          {BRACKET_PRESETS.map(([s, t]) => (
-            <button key={`${s}/${t}`} onClick={() => { setStopTicks(s); setTargetTicks(t) }}
+          {ACCOUNT_PRESETS.map((a) => (
+            <button key={a} onClick={() => setSize(a)}
               className={cn('px-2.5 py-1 rounded-md text-xs font-medium border transition',
-                s === stopTicks && t === targetTicks
+                a === size
                   ? 'bg-blue-600 border-blue-500 text-white'
                   : 'bg-gray-900/60 border-gray-700 text-gray-400 hover:text-white')}>
-              {s}/{t}
+              {a / 1000}K
+            </button>
+          ))}
+          <span className="w-px h-5 bg-gray-700" />
+          {BRACKET_PRESETS.map(([s, t]) => (
+            <button key={`${s}/${t}`} onClick={() => { setStopMult(s); setTargetR(t) }}
+              className={cn('px-2.5 py-1 rounded-md text-xs font-medium border transition',
+                s === stopMult && t === targetR
+                  ? 'bg-blue-600 border-blue-500 text-white'
+                  : 'bg-gray-900/60 border-gray-700 text-gray-400 hover:text-white')}>
+              {s}×/{t}R
             </button>
           ))}
           <label className="text-xs text-gray-500 flex items-center gap-1">
             stop
-            <input type="number" min={1} max={80} value={stopTicks}
-              onChange={(e) => setStopTicks(clampTicks(Number(e.target.value)))}
+            <input type="number" min={0.25} max={5} step={0.25} value={stopMult}
+              onChange={(e) => setStopMult(clamp(Number(e.target.value), 0.25, 5))}
               className="w-14 bg-gray-900 border border-gray-700 rounded px-1.5 py-1 text-xs text-gray-200" />
+            × ATR
           </label>
           <label className="text-xs text-gray-500 flex items-center gap-1">
             target
-            <input type="number" min={1} max={80} value={targetTicks}
-              onChange={(e) => setTargetTicks(clampTicks(Number(e.target.value)))}
+            <input type="number" min={0.5} max={10} step={0.5} value={targetR}
+              onChange={(e) => setTargetR(clamp(Number(e.target.value), 0.5, 10))}
               className="w-14 bg-gray-900 border border-gray-700 rounded px-1.5 py-1 text-xs text-gray-200" />
+            R
           </label>
-          <span className="text-xs text-gray-600">ticks</span>
         </div>
       </div>
 
@@ -122,10 +139,17 @@ function BracketWhatIfCard({ trades }: { trades: Trade[] }) {
             <td />
             <td className="py-2 text-right text-gray-400 tabular-nums whitespace-nowrap">{signed(w.worstAll)} … {signed(w.bestAll)}</td>
           </tr>
-          <tr>
-            <td className="py-2 text-gray-500">For comparison: 1 ES each, your actual exits</td>
+          <tr className="border-b border-gray-700/30">
+            <td className="py-2 text-gray-500">For comparison: the same trades and sizing, your actual exits</td>
             <td />
-            <td className={cn('py-2 text-right tabular-nums', actualAt1 >= 0 ? 'text-emerald-400/80' : 'text-red-400/80')}>{signed(actualAt1)}</td>
+            <td className={cn('py-2 text-right tabular-nums', w.actualNet >= 0 ? 'text-emerald-400/80' : 'text-red-400/80')}>{signed(w.actualNet)}</td>
+          </tr>
+          <tr>
+            <td className="py-2 text-gray-500">Not replayed</td>
+            <td />
+            <td className="py-2 text-right text-gray-500 tabular-nums whitespace-nowrap">
+              {w.noAtr} no ATR · {w.skipped} SKIP
+            </td>
           </tr>
         </tbody>
       </table>
@@ -133,7 +157,8 @@ function BracketWhatIfCard({ trades }: { trades: Trade[] }) {
       <p className="text-[11px] text-gray-500 leading-relaxed">
         A loss is proven by any close past the stop; a win only by MFE or a close at the full target — so known outcomes
         lean toward losses, more as the target widens. {w.exitedEarly} trades closed before reaching either level; log MFE/MAE
-        on every trade to turn the range into one answer.
+        on every trade to turn the range into one answer. No ATR: no ATR at entry, so no ATR stop — it is left out, not
+        guessed. SKIP: the stop was too wide for even 1 MES at this budget, so the plan sits it out.
         {w.typoFixes > 0 && ` ${w.typoFixes} hand-entered MFE/MAE values were smaller than the trade's own exit and were raised to it.`}
       </p>
     </div>

@@ -5,16 +5,17 @@ import { useRouter } from 'next/navigation'
 import { cn, formatCurrency } from '@/lib/utils'
 import type { ComboResult, BracketSweepResponse } from '@/app/api/backtest/bracket-sweep/route'
 import {
-  SWEEP_STOP_TICKS as STOPS,
-  SWEEP_TARGET_TICKS as TARGETS,
-  PLAN_BRACKET,
+  SWEEP_STOP_MULTS as STOPS,
+  SWEEP_TARGET_RS as TARGETS,
+  PLAN_STOP_MULT as LIVE_STOP,
+  PLAN_TARGET_R as LIVE_TARGET,
   SWEEP_MIN_RESOLVED,
   SWEEP_MIN_RESOLVED_SHARE,
 } from '@/lib/bracket-whatif'
 
-// The trading plan's /ES bracket (ES_BRACKET, 8/12) — outlined as "live".
-const LIVE_STOP = PLAN_BRACKET.stopTicks
-const LIVE_TARGET = PLAN_BRACKET.targetTicks
+// The ATR plan (ATR_PLAN: 1x 5m ATR stop, 2R target) is outlined as "live".
+const atrLabel = (m: number) => `${m}× ATR`
+const rLabel = (r: number) => `${r}R`
 const signedCurrency = (v: number) => `${v >= 0 ? '+' : '−'}${formatCurrency(Math.abs(v))}`
 
 function expectancyColor(value: number, maxAbs: number): string {
@@ -40,6 +41,7 @@ export default function BracketsPage() {
   const [direction, setDirection] = useState<'' | 'long' | 'short'>('')
   const [minGrade, setMinGrade] = useState<'' | 'A' | 'B' | 'C'>('')
   const [source, setSource] = useState<'combined' | 'live' | 'backtest'>('combined')
+  const [accountSize, setAccountSize] = useState<25000 | 50000 | 300000>(50000)
 
   const [data, setData] = useState<BracketSweepResponse | null>(null)
   const [loading, setLoading] = useState(false)
@@ -60,6 +62,7 @@ export default function BracketsPage() {
           direction: direction || undefined,
           minGrade: minGrade || undefined,
           source,
+          accountSize,
         }),
       })
       const json = await res.json()
@@ -71,7 +74,7 @@ export default function BracketsPage() {
     } finally {
       setLoading(false)
     }
-  }, [dateFrom, dateTo, setup, direction, minGrade, source])
+  }, [dateFrom, dateTo, setup, direction, minGrade, source, accountSize])
 
   // Best = highest expectancy among cells with enough known outcomes, both in
   // count and as a share of all trades (see SWEEP_MIN_RESOLVED_SHARE: wide
@@ -96,13 +99,13 @@ export default function BracketsPage() {
     if (!data || !selectedCombo) return null
     return (
       data.results.find(
-        r => r.stopTicks === selectedCombo.stop && r.targetTicks === selectedCombo.target
+        r => r.stopAtrMult === selectedCombo.stop && r.targetR === selectedCombo.target
       ) ?? null
     )
   }, [data, selectedCombo])
 
   function getCombo(stop: number, target: number): ComboResult | undefined {
-    return data?.results.find(r => r.stopTicks === stop && r.targetTicks === target)
+    return data?.results.find(r => r.stopAtrMult === stop && r.targetR === target)
   }
 
   return (
@@ -111,7 +114,7 @@ export default function BracketsPage() {
       <div>
         <h1 className="text-2xl font-bold text-white">Bracket Sweep</h1>
         <p className="text-sm text-gray-400 mt-1">
-          Replay logged trades against hypothetical bracket orders using recorded MAE/MFE
+          Replay logged trades against ATR brackets — each trade&apos;s stop from its own 5m ATR at entry — using recorded MAE/MFE
         </p>
       </div>
 
@@ -145,11 +148,11 @@ export default function BracketsPage() {
         <div>
           <p className="text-sm font-semibold text-amber-300">Your Current Live Bracket</p>
           <p className="text-xs text-amber-400/70 mt-0.5">
-            {LIVE_STOP}pt stop · {LIVE_TARGET}pt target — find this cell in the grid below
+            {atrLabel(LIVE_STOP)} stop · {rLabel(LIVE_TARGET)} target — find this cell in the grid below
           </p>
         </div>
         <span className="font-mono text-sm text-amber-400/80">
-          {LIVE_STOP}pt / {LIVE_TARGET}pt
+          {atrLabel(LIVE_STOP)} / {rLabel(LIVE_TARGET)}
         </span>
       </div>
 
@@ -164,7 +167,7 @@ export default function BracketsPage() {
       {/* Filters */}
       <div className="bg-gray-800/50 border border-gray-700/50 rounded-xl p-5 space-y-4">
         <h2 className="text-sm font-semibold text-gray-200">Filters</h2>
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
           <div>
             <label className="block text-xs font-medium text-gray-400 mb-1">Date From</label>
             <input
@@ -230,6 +233,18 @@ export default function BracketsPage() {
               <option value="backtest">Backtest Only</option>
             </select>
           </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-400 mb-1">Account</label>
+            <select
+              value={accountSize}
+              onChange={e => setAccountSize(Number(e.target.value) as 25000 | 50000 | 300000)}
+              className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value={25000}>25K</option>
+              <option value={50000}>50K</option>
+              <option value={300000}>300K</option>
+            </select>
+          </div>
         </div>
         <button
           onClick={runSweep}
@@ -251,10 +266,13 @@ export default function BracketsPage() {
         <div className="bg-gray-800/50 border border-gray-700/50 rounded-xl p-5 space-y-4">
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div>
-              <h2 className="text-sm font-semibold text-gray-200">Expectancy Heatmap — every trade as 1 ES, in ticks</h2>
+              <h2 className="text-sm font-semibold text-gray-200">
+                Expectancy Heatmap — {data.accountSize / 1000}K, MES sized to ${data.budget} a trade
+              </h2>
               <p className="text-xs text-gray-500 mt-0.5">
-                {data.totalIncluded} trades · {data.liveCount} live · {data.backtestCount} backtest · expectancy at each
-                cell&apos;s known win rate, fees included · n = known outcomes
+                {data.totalIncluded} trades · {data.liveCount} live · {data.backtestCount} backtest
+                {data.results[0] && data.results[0].noAtr > 0 && ` · ${data.results[0].noAtr} with no ATR at entry left out`}
+                {' '}· expectancy per replayed trade at each cell&apos;s known win rate, fees included · n = known outcomes
               </p>
             </div>
             {bestCombo && bestCombo.expectancy !== null && (
@@ -263,7 +281,7 @@ export default function BracketsPage() {
                   Best combo (n ≥ {SWEEP_MIN_RESOLVED}, ≥ {Math.round(SWEEP_MIN_RESOLVED_SHARE * 100)}% known)
                 </p>
                 <p className="text-sm font-bold text-emerald-400">
-                  {bestCombo.stopTicks}t stop / {bestCombo.targetTicks}t target
+                  {atrLabel(bestCombo.stopAtrMult)} stop / {rLabel(bestCombo.targetR)} target
                 </p>
                 <p className="text-xs text-emerald-400/70">{signedCurrency(bestCombo.expectancy)}/trade · n={bestCombo.resolved}</p>
               </div>
@@ -286,7 +304,7 @@ export default function BracketsPage() {
                 </div>
                 {TARGETS.map(t => (
                   <div key={t} className="text-xs font-medium text-gray-400 text-center pb-1">
-                    {t}t
+                    {rLabel(t)}
                   </div>
                 ))}
 
@@ -297,7 +315,7 @@ export default function BracketsPage() {
                       key={`label-${stop}`}
                       className="text-xs font-medium text-gray-400 text-right pr-2 self-center"
                     >
-                      {stop}t
+                      {atrLabel(stop)}
                     </div>
                     {TARGETS.map(target => {
                       const combo = getCombo(stop, target)
@@ -307,13 +325,14 @@ export default function BracketsPage() {
                         : 'rgba(75,85,99,0.2)'
                       const isLive = stop === LIVE_STOP && target === LIVE_TARGET
                       const isBest =
-                        bestCombo?.stopTicks === stop && bestCombo?.targetTicks === target
+                        bestCombo?.stopAtrMult === stop && bestCombo?.targetR === target
                       const isSelected =
                         selectedCombo?.stop === stop && selectedCombo?.target === target
                       const tooltipText = combo
                         ? `${combo.wins}W / ${combo.losses}L known of ${combo.total} trades` +
                           (combo.winRate !== null ? ` · ${combo.winRate.toFixed(0)}% (break-even ${combo.breakevenRate.toFixed(0)}%)` : '') +
                           `\nUnknown: ${combo.orderUnknown + combo.exitedEarly}` +
+                          (combo.skipped > 0 ? ` · SKIP (stop too wide for 1 MES): ${combo.skipped}` : '') +
                           (combo.expectancy !== null ? `\nExpectancy: ${signedCurrency(combo.expectancy)}/trade` : '')
                         : ''
                       return (
@@ -362,7 +381,7 @@ export default function BracketsPage() {
               <div className="flex items-center gap-4 mt-3 text-[10px] text-gray-500">
                 <div className="flex items-center gap-1.5">
                   <span className="inline-block w-3 h-3 rounded border-2 border-amber-400 bg-transparent" />
-                  <span>Your plan bracket ({LIVE_STOP}t / {LIVE_TARGET}t)</span>
+                  <span>Your plan bracket ({atrLabel(LIVE_STOP)} / {rLabel(LIVE_TARGET)})</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="inline-block w-3 h-3 rounded border-2 border-emerald-400 bg-transparent" />
@@ -382,9 +401,8 @@ export default function BracketsPage() {
       {detailCombo && (
         <div className="bg-gray-800/50 border border-gray-700/50 rounded-xl p-5 space-y-4">
           <h2 className="text-sm font-semibold text-gray-200">
-            Detail — {detailCombo.stopTicks}-tick stop / {detailCombo.targetTicks}-tick target · win{' '}
-            {signedCurrency(detailCombo.winPnl)} · loss {signedCurrency(detailCombo.lossPnl)} · break-even{' '}
-            {detailCombo.breakevenRate.toFixed(1)}%
+            Detail — {atrLabel(detailCombo.stopAtrMult)} stop / {rLabel(detailCombo.targetR)} target · risk up to $
+            {detailCombo.budget} a trade in MES · break-even {detailCombo.breakevenRate.toFixed(1)}% before fees
           </h2>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -401,7 +419,9 @@ export default function BracketsPage() {
               },
               {
                 label: 'Expectancy',
-                value: detailCombo.expectancy === null ? '—' : `${signedCurrency(detailCombo.expectancy)}/trade`,
+                value: detailCombo.expectancy === null
+                  ? '—'
+                  : `${signedCurrency(detailCombo.expectancy)}/trade · ${detailCombo.expectancyR! >= 0 ? '+' : '−'}${Math.abs(detailCombo.expectancyR!).toFixed(2)}R`,
                 color: (detailCombo.expectancy ?? 0) >= 0 ? 'text-emerald-400' : 'text-red-400',
               },
               {
@@ -420,8 +440,8 @@ export default function BracketsPage() {
                 color: 'text-gray-300',
               },
               {
-                label: 'Live / Backtest',
-                value: `${detailCombo.liveCount} / ${detailCombo.backtestCount}`,
+                label: 'SKIP · no ATR',
+                value: `${detailCombo.skipped} · ${detailCombo.noAtr}`,
                 color: 'text-gray-300',
               },
               {
@@ -455,7 +475,9 @@ export default function BracketsPage() {
           </div>
           <p className="text-[10px] text-gray-600">
             Known outcomes lean toward losses as the target widens: a loss is proven by any close past the stop, a win only
-            by MFE or a close at the full target. Log MFE/MAE on every trade to narrow the range.
+            by MFE or a close at the full target. Log MFE/MAE on every trade to narrow the range. SKIP: the stop was too
+            wide for even 1 MES at this budget — the plan sits out, $0. No ATR: the trade has no ATR at entry, so it has no
+            ATR stop and is left out — log the ATR on every trade.
           </p>
         </div>
       )}
