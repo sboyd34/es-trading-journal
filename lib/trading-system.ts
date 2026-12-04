@@ -11,6 +11,7 @@ export const SYSTEM_SETUPS = [
   'Fresh Supply/Demand',
   'Divergence/Trendline Break',
   'FireLines Level',
+  'ATR Strategy',
   'Price Action',
   'No Setup',
 ] as const
@@ -160,5 +161,12 @@ export const PLAYBOOK_SETUPS = [
     entry_criteria: '1. Identify divergence (price makes new high/low, indicator does not) OR trendline break.\n2. This is an ALERT only — do not enter on divergence alone.\n3. Must appear at a meaningful structure level (swing high/low, VAH/VAL, VWAP).\n4. Wait for structure confirmation: break of key swing, reclaim of level.\n5. Real 5m trigger required before entry.\nIf divergence appears in chop or mid-range — ignore completely.',
     exit_criteria: 'Target prior structure high/low. Scale at 1R. Exit immediately if divergence resolves without structural confirmation.',
     tags: ['divergence', 'trendline', 'reversal'],
+  },
+  {
+    name: 'ATR Strategy',
+    description: 'Pullback entry after an outsized 5m candle — the ES_ATR_Levels NO CHASE / PULLBACK ZONE labels. Never chase the big candle; buy (or sell) the pullback to 1 ATR off its extreme.',
+    entry_criteria: '1. A 5m candle ranges more than 2x the 5m ATR (magenta NO CHASE label) — do NOT enter on that candle.\n2. Pullback zone = the big candle\'s extreme minus 1x 5m ATR (up candle, look long) or plus 1x 5m ATR (down candle, look short).\n3. Wait for price to reach the zone within 6 candles (green PULLBACK ZONE label).\n4. 5m confirmation at the zone, aligned with 1H bias and at an approved location with room to target.\n5. Stop 1x 5m ATR beyond the zone — the ATR plan stop.\nIf price runs a full ATR through the zone, the pullback became a reversal — no trade.',
+    exit_criteria: 'Target 1R at the big candle\'s extreme, 2R one ATR beyond it (the ATR plan targets). Exit if a 5m closes through the stop side of the zone.',
+    tags: ['atr', 'pullback', 'continuation'],
   },
 ]
