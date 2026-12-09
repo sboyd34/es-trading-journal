@@ -28,6 +28,7 @@ How to write the brief:
 - watch: 3–5 short items, each a plain sentence or two. Cover: the best location of the day and what a sweep/reclaim or rejection there means; the zone where the lean's side would come from; what acceptance through the key edge means; sizing (daily ATR and VIX, and the plan rule that /ES needs a 5m ATR under the plan limit — check the size label, otherwise MES); the calendar (RTH-impact events by CT time, earnings). Use exact levels.
 - not_reasons: 2–5 items from the tested findings that appear in today's report and must not be used to take or skip a trade (e.g. "CPR side", "the gap", "IB position / IB mid").
 - guardrails: 1–4 items. Banned locations or behaviors that apply today (POC, mid-value chop between the edges, chasing). If a "Last trading session" block is given, follow its guidance: after a RED session the FIRST item is an explicit revenge-trade guardrail; after GREEN, warn against sizing up; after a scratch, against boredom trades. If a personal edge table is given, fold in the rows matching today's lean (thin samples in directional words only).
+- spy: the confirming read from the report's SPY section, or null if the report has none. ES stays the main brief — he trades /ES — so keep this short and don't repeat the calendar or sizing. read: 2–3 sentences on SPY's own lean and conviction, whether it agrees with ES (the report's CROSS-INSTRUMENT line), and any level where SPY tells a different story (a SPY cluster ES lacks, or SPY already through a level ES is still under). Leans that share inputs (the gap, NQ) are not two independent signals — say so when they agree. levels_above / levels_below: SPY's levels, nearest first, at most 4 each, merged into clusters the same way as ES (within about 0.30).
 - one_line: one sentence a trader can read in five seconds: the lean (or "no real lean"), the level that decides the side, and the invalidation.
 
 Plain, direct sentences. No hype, no hedging boilerplate, no time-of-day rules (time of day is context only).`
@@ -55,8 +56,19 @@ const BRIEF_SCHEMA = {
     not_reasons: STRINGS,
     guardrails: STRINGS,
     one_line: { type: 'string' },
+    spy: {
+      anyOf: [
+        {
+          type: 'object',
+          properties: { read: { type: 'string' }, levels_above: LEVELS, levels_below: LEVELS },
+          required: ['read', 'levels_above', 'levels_below'],
+          additionalProperties: false,
+        },
+        { type: 'null' },
+      ],
+    },
   },
-  required: ['setup', 'lean_check', 'levels_above', 'levels_below', 'watch', 'not_reasons', 'guardrails', 'one_line'],
+  required: ['setup', 'lean_check', 'levels_above', 'levels_below', 'watch', 'not_reasons', 'guardrails', 'one_line', 'spy'],
   additionalProperties: false,
 }
 

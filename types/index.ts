@@ -119,6 +119,15 @@ export interface PreMarketBriefV2 {
   not_reasons: string[]
   guardrails: string[]
   one_line: string
+  // Confirming read on SPY. Optional: briefs saved before 2026-12-09 have none,
+  // and the model sets it null when the report has no SPY section.
+  spy?: BriefSpy | null
+}
+
+export interface BriefSpy {
+  read: string
+  levels_above: BriefLevel[]
+  levels_below: BriefLevel[]
 }
 
 export type PreMarketBrief = LegacyPreMarketBrief | PreMarketBriefV2

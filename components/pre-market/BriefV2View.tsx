@@ -1,4 +1,4 @@
-import { AlertTriangle, Ban, Eye, MapPin, Scale, Target } from 'lucide-react'
+import { Activity, AlertTriangle, Ban, Eye, MapPin, Scale, Target } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { BriefLevel, PreMarketBriefV2 } from '@/types'
 
@@ -78,6 +78,16 @@ export default function BriefV2View({ brief }: { brief: PreMarketBriefV2 }) {
       <Card label="What To Watch" icon={<Eye className="h-4 w-4" />} color="text-yellow-400">
         <Bullets items={brief.watch} />
       </Card>
+
+      {brief.spy && (
+        <Card label="SPY Check" icon={<Activity className="h-4 w-4" />} color="text-sky-400">
+          <p className="text-sm text-gray-200 leading-relaxed whitespace-pre-line mb-3">{brief.spy.read}</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <LevelColumn title="Above" levels={brief.spy.levels_above} color="text-red-400" />
+            <LevelColumn title="Below" levels={brief.spy.levels_below} color="text-emerald-400" />
+          </div>
+        </Card>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {brief.not_reasons.length > 0 && (
