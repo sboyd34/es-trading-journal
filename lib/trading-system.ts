@@ -65,6 +65,21 @@ ${planLine('300K', 300000)}
 - Post-loss day: trade half base size for the session
 `.trim()
 
+// What the trader's own tests found about the inputs the morning brief reports.
+// The brief prompt interpolates this so the AI weighs each input by its record
+// instead of by how it sounds. Hand-maintained: add a line when a test lands
+// (sources: the trader's test notes, dates as given).
+export const TESTED_FINDINGS = `
+Tested findings — how much weight each brief input has EARNED (ES/SPY backtests, ATR-plan trades unless noted):
+- Bias lean (the brief's LONG/SHORT/NEUTRAL call): LONG calls had positive expectancy on ES and NQ (2026-04→06 backtest). SHORT calls and the HIGH-conviction tier did NOT replicate, and the whole sample was one bull regime. Treat a LONG lean as modest support, a SHORT lean as unvalidated, and never quote conviction as reliability.
+- CPR: narrow-CPR → trend day and price above/below CPR as bias both ~zero edge (26 years / 571 sessions). Not a reason to trade or lean.
+- FireLines IP: on the daily pivot it is the CPR pivot (P) under another name, so "above/below IP" carries the CPR result above. FireLines levels are locations, not a hit-rate signal.
+- Opening gap: fill-first vs extension ~50/50 over 459 days, fading it ~0R. Not a reason to trade.
+- 60-min Initial Balance (08:30–09:30 CT): break, break-retest, failed-break fade, distance past the IB and the IB mid as a bias line all ~0R. Context only; the IB is not an approved location.
+- ORB width rule (OR ≥ 30% of prior-day ATR): wide-OR days showed no better follow-through. Still on the checklist (keep/drop undecided) — mention it, don't lean on it.
+Inputs NOT on this list are untested, not proven: say so rather than treating them as edge.
+`.trim()
+
 export const TRADING_SYSTEM_PROMPT = `
 TRADING SYSTEM RULES (evaluate ALL trades against these — be specific, not generic):
 

@@ -91,7 +91,8 @@ export interface PreOpenCheck {
   saved_at?: string
 }
 
-export interface PreMarketBrief {
+// Briefs saved before 2026-12-08: seven prose fields. Still read for history.
+export interface LegacyPreMarketBrief {
   market_condition: string
   location: string
   day_type_expectation: string
@@ -99,6 +100,31 @@ export interface PreMarketBrief {
   if_then_plan: string
   what_not_to_do: string
   risk_level: string
+}
+
+export interface BriefLevel {
+  price: string
+  label: string
+}
+
+// Briefs from 2026-12-08 on: setup, a check of the lean against what has
+// tested as edge, a level ladder, what to watch, and a one-line plan.
+export interface PreMarketBriefV2 {
+  version: 2
+  setup: string
+  lean_check: string
+  levels_above: BriefLevel[]
+  levels_below: BriefLevel[]
+  watch: string[]
+  not_reasons: string[]
+  guardrails: string[]
+  one_line: string
+}
+
+export type PreMarketBrief = LegacyPreMarketBrief | PreMarketBriefV2
+
+export function isBriefV2(b: PreMarketBrief): b is PreMarketBriefV2 {
+  return (b as PreMarketBriefV2).version === 2
 }
 
 export interface EndOfDaySummary {

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { DailySession, PreMarketBrief } from '@/types'
+import { DailySession, PreMarketBrief, LegacyPreMarketBrief, isBriefV2 } from '@/types'
 import { format, subDays, parseISO, startOfWeek, nextMonday } from 'date-fns'
 import toast from 'react-hot-toast'
 import { cn } from '@/lib/utils'
@@ -28,6 +28,7 @@ import MarketStateCard from '@/components/market/MarketStateCard'
 import PositionSizer from '@/components/pre-market/PositionSizer'
 import PreSessionRitual from '@/components/pre-market/PreSessionRitual'
 import BracketSpecCard from '@/components/pre-market/BracketSpecCard'
+import BriefV2View from '@/components/pre-market/BriefV2View'
 import APlusPlaybookCard from '@/components/pre-market/APlusPlaybookCard'
 
 interface PreMarketNewsArticle {
@@ -103,7 +104,7 @@ interface CardFace {
 }
 
 interface BriefSection extends CardFace {
-  key: keyof PreMarketBrief
+  key: keyof LegacyPreMarketBrief
 }
 
 const SECTIONS: BriefSection[] = [
@@ -487,15 +488,19 @@ export default function PreMarketPage() {
               </span>
             </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {SECTIONS.map((section) => (
-              <BriefCard
-                key={section.key}
-                section={section}
-                value={todayBrief[section.key] || 'Not specified'}
-              />
-            ))}
-          </div>
+          {isBriefV2(todayBrief) ? (
+            <BriefV2View brief={todayBrief} />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {SECTIONS.map((section) => (
+                <BriefCard
+                  key={section.key}
+                  section={section}
+                  value={todayBrief[section.key] || 'Not specified'}
+                />
+              ))}
+            </div>
+          )}
         </div>
       ) : (
         <div className="text-center py-10 bg-gray-800/30 border border-gray-700/50 rounded-xl">
@@ -548,7 +553,11 @@ export default function PreMarketPage() {
               <ChevronDown className="h-4 w-4 text-gray-500" />
             )}
           </button>
-          {yesterdayExpanded && (
+          {yesterdayExpanded && (isBriefV2(yesterdayBrief) ? (
+            <div className="px-5 pb-5 opacity-70">
+              <BriefV2View brief={yesterdayBrief} />
+            </div>
+          ) : (
             <div className="px-5 pb-5 grid grid-cols-1 md:grid-cols-2 gap-3">
               {SECTIONS.map((section) => (
                 <div key={section.key} className="bg-gray-900/50 border border-gray-800 rounded-lg p-3 opacity-70">
@@ -560,7 +569,7 @@ export default function PreMarketPage() {
                 </div>
               ))}
             </div>
-          )}
+          ))}
         </div>
       )}
     </div>

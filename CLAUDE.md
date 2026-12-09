@@ -8,7 +8,7 @@ A futures trading journal for /ES and /MES. Built solo. Production: https://es-t
 - **TypeScript**, **Tailwind**
 - **Supabase** — Postgres + Auth
 - **Vercel** — hosting (auto-deploys `main`)
-- **Anthropic API** — Claude Sonnet 4.6 for AI narratives, pre-market brief, weekly review
+- **Anthropic API** — Claude Sonnet 4.6 for AI narratives and weekly review; Claude Opus 5.5 for the pre-market brief (weighs the CLI report against `TESTED_FINDINGS` in `lib/trading-system.ts`)
 - **Polygon** — news (SPY + Mag 7, one market-wide request; 5 req/min limit)
 - **Finnhub** — earnings calendar
 - **Tradovate** — broker fill sync

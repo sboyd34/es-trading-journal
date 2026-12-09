@@ -6,68 +6,59 @@ import { formatEdgeStatsSection, type EdgeStat } from '@/lib/edge-stats'
 import { fetchMarketContext, formatMarketContextSection } from '@/lib/market-context'
 import { formatPriorSessionSection, type PriorSession } from '@/lib/prior-session'
 import { getTodayChicagoDateString } from '@/lib/eod-gate'
-import { SESSION_TIME_POLICY } from '@/lib/trading-system'
+import { TESTED_FINDINGS, TRADING_SYSTEM_PROMPT } from '@/lib/trading-system'
+import type { PreMarketBriefV2 } from '@/types'
 
 const anthropic = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY!,
 })
 
-export interface PreMarketBrief {
-  market_condition: string
-  location: string
-  day_type_expectation: string
-  key_levels: string
-  if_then_plan: string
-  what_not_to_do: string
-  risk_level: string
-}
-
 type Headline = { impact: string; title: string; source: string }
 
-const SYSTEM_PROMPT = `You are an expert ES (S&P 500 E-mini futures) trading coach. This trader uses a specific rules-based system — evaluate everything against it.
+const SYSTEM_PROMPT = `You write a /ES trader's morning brief from his pre-market report. The report is computed by his own CLI: its ES and SPY levels, lean, FireLines, CPR, value area, ATR and calendar are exact numbers — use them as given and never invent a level that is not in the input.
 
-TRADING SYSTEM RULES:
-Core Model: 1H Bias → 15m Setup → 5m Trigger
-- Bull bias (1H close above 21 EMA, rising) → longs only
-- Bear bias (1H close below 21 EMA, falling) → shorts only
-- Neutral (flat/crossing EMA) → retests only or no trade
+${TRADING_SYSTEM_PROMPT}
 
-${SESSION_TIME_POLICY}
+${TESTED_FINDINGS}
 
-Setup Priority: (1) ORB Break (2) TTM Squeeze pullback (3) AVWAP Bounce (4) FVG Bounce (5) Divergence/Trendline Break — alert only.
+How to write the brief:
+- setup: 2–3 sentences. Where ES is right now against the nearest levels, what yesterday and the overnight session did, and whether price is in balance (inside value / CPR) or out of it.
+- lean_check: start with what the report's lean says for ES and SPY and whether they agree. Then judge it against the tested findings: name which of its reasons carry no tested edge (CPR/IP side, gap) and which are left (e.g. NQ vs its AVWAP, price vs the overnight AVWAP). State plainly how much weight the lean deserves today. Never call a lean reliable because the report says HIGH.
+- levels_above / levels_below: the ES levels that matter today, nearest first, at most 6 each. When two or three levels sit within about 3 points of each other, merge them into one row with a combined label (e.g. "ONL / VAL / PDL") — those clusters are the day's best locations. Mark the lean's invalidation level in its label. Price as text exactly as in the report (a zone may be "7290–7323").
+- watch: 3–5 short items, each a plain sentence or two. Cover: the best location of the day and what a sweep/reclaim or rejection there means; the zone where the lean's side would come from; what acceptance through the key edge means; sizing (daily ATR and VIX, and the plan rule that /ES needs a 5m ATR under the plan limit — check the size label, otherwise MES); the calendar (RTH-impact events by CT time, earnings). Use exact levels.
+- not_reasons: 2–5 items from the tested findings that appear in today's report and must not be used to take or skip a trade (e.g. "CPR side", "the gap", "IB position / IB mid").
+- guardrails: 1–4 items. Banned locations or behaviors that apply today (POC, mid-value chop between the edges, chasing). If a "Last trading session" block is given, follow its guidance: after a RED session the FIRST item is an explicit revenge-trade guardrail; after GREEN, warn against sizing up; after a scratch, against boredom trades. If a personal edge table is given, fold in the rows matching today's lean (thin samples in directional words only).
+- one_line: one sentence a trader can read in five seconds: the lean (or "no real lean"), the level that decides the side, and the invalidation.
 
-Entry Rule: Break → Retest → Confirm → Enter. Never anticipate, blind-touch, or chase.
+Plain, direct sentences. No hype, no hedging boilerplate, no time-of-day rules (time of day is context only).`
 
-Approved Locations: ORH/ORL, VWAP/AVWAP, VAH/VAL, PDH/PDL, overnight high/low, prior swing extremes, fresh supply/demand with confluence.
-Banned Locations: POC, mid-value, overlapping candles, obvious chop.
-
-Hard Operating Rule: Before every trade — Bias. Setup. Trigger. Location. Risk. Cannot state all five = no trade.
-
-When generating the pre-market brief:
-- Identify the 1H bias direction explicitly (Bull/Bear/Neutral) and why
-- Name which of the 6 setups to watch for given today's conditions
-- Build if/then scenarios using the Break→Retest→Confirm→Enter sequence
-- If scheduled macro events are listed, fold them into the plan: elevate risk_level around HIGH-impact prints, and in what_not_to_do warn against fading the first impulse off an 07:30 CT release — let the NY ORB build finish before committing. If the list flags an afternoon macro event (12:00–14:30 CT, e.g. FOMC), say so explicitly in if_then_plan and what_not_to_do.
-- If watchlist earnings are listed, fold them in: a Mag 7 or large-cap BMO print can whip the cash open, so elevate risk_level and warn in what_not_to_do against committing to the NY ORB before the earnings reaction settles. An AMC print is afternoon and overnight risk — flag it and caution against carrying size into the close.
-- If a personal edge table is provided, weave the rows matching today's bias into market_condition, day_type_expectation, and what_not_to_do. Treat a weak personal record on an approved setup as "demand A+ confluence / size down," never as a ban — the system's setup list still governs. Soften any row tagged [thin sample] to directional language; never quote a hard win rate off a thin sample.
-- If a "Market context (SPY proxy)" block is provided, treat its numbers as FACT and build key_levels and if_then_plan around them: cite the SPY prior-day high/low (PDH/PDL), prior close, and premarket high/low as the actual approved locations, and read the open gap for directional context. These are SPY-proxy levels covering only NY premarket + extended hours — do NOT fabricate Tokyo/Shanghai/London ORB levels or overnight extremes that are not in the block. Fold the volatility regime into risk_level: Elevated → lean toward High and warn that stops must be wider and first impulses tend to follow through (fade less); Compressed → expect failed breaks and chop, favor mean-reversion at the band edges, and treat the dead zone as untradeable.
-- If a "Last trading session" block is provided, fold it into what_not_to_do per its guidance: after a RED session, the FIRST item of what_not_to_do must be an explicit revenge-trade guardrail; after a GREEN session, warn against overconfidence/size-up; after a scratch, warn against boredom trades. Never let a prior win read as license to loosen the rules.
-- What NOT to do must reference specific banned locations or banned behaviors from the system
-
-Keep each field concise — maximum 3 sentences per field except if_then_plan which can be 5 sentences. Be sharp and direct.
-
-Return ONLY valid JSON with these exact keys:
-{
-  "market_condition": "Current 1H structure and bias — be explicit: Bull/Bear/Neutral and why (EMA position, trend direction)",
-  "location": "Where price is relative to key structures (VWAP, VAH/VAL, PDH/PDL, overnight levels)",
-  "day_type_expectation": "Expected day type — reference which setups are most likely valid today",
-  "key_levels": "Critical price levels for ORH/ORL, VWAP/AVWAP, VAH/VAL, PDH/PDL, overnight extremes",
-  "if_then_plan": "2-3 specific if/then scenarios using Break→Retest→Confirm→Enter format with exact levels",
-  "what_not_to_do": "Specific banned behaviors for today — reference POC/mid-value/chop locations and banned entry behaviors",
-  "risk_level": "Low | Normal | High — with specific reason referencing today's structure"
+// Structured-output schema, mirroring PreMarketBriefV2 in types/index.ts minus
+// the version tag (stamped in code). Every key required, no extras.
+const LEVELS = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: { price: { type: 'string' }, label: { type: 'string' } },
+    required: ['price', 'label'],
+    additionalProperties: false,
+  },
 }
-
-Respond with raw JSON only. Do not wrap in markdown code fences. Do not include \`\`\`json or \`\`\`. Start your response directly with { and end with }.`
+const STRINGS = { type: 'array', items: { type: 'string' } }
+const BRIEF_SCHEMA = {
+  type: 'object',
+  properties: {
+    setup: { type: 'string' },
+    lean_check: { type: 'string' },
+    levels_above: LEVELS,
+    levels_below: LEVELS,
+    watch: STRINGS,
+    not_reasons: STRINGS,
+    guardrails: STRINGS,
+    one_line: { type: 'string' },
+  },
+  required: ['setup', 'lean_check', 'levels_above', 'levels_below', 'watch', 'not_reasons', 'guardrails', 'one_line'],
+  additionalProperties: false,
+}
 
 function formatHeadlines(headlines: Headline[]): string {
   return (
@@ -186,14 +177,14 @@ async function buildMarketContextSection(): Promise<string> {
 /**
  * Generate the structured pre-market brief from a freeform context string.
  * Shared by the manual "Generate Brief" button and the morning auto-import.
- * Returns null only when Claude's response is wholly unusable (no field parsed).
+ * Returns null when the reply is unusable (cut off, refused or unparseable).
  */
 export async function generatePreMarketBrief(
   context: string,
   clientHeadlines?: Headline[],
   edgeStats?: EdgeStat[],
   priorSession?: PriorSession | null
-): Promise<PreMarketBrief | null> {
+): Promise<PreMarketBriefV2 | null> {
   const today = getTodayChicagoDateString()
   const [newsSection, earningsSection, marketSection] = await Promise.all([
     buildNewsSection(clientHeadlines),
@@ -204,51 +195,44 @@ export async function generatePreMarketBrief(
   const edgeSection = formatEdgeStatsSection(edgeStats ?? [])
   const tiltSection = formatPriorSessionSection(priorSession ?? null, today)
 
-  const message = await anthropic.messages.create({
-    model: 'claude-sonnet-4-6',
-    max_tokens: 4000,
+  const params = {
+    model: 'claude-opus-5-5',
+    max_tokens: 16000,
+    // Opus 5.5 defaults to medium; set it so a default change can't move cost or latency.
+    output_config: {
+      effort: 'medium' as const,
+      format: { type: 'json_schema' as const, schema: BRIEF_SCHEMA },
+    },
     system: SYSTEM_PROMPT,
     messages: [
       {
-        role: 'user',
-        content: `Today is ${today}. Here are my pre-market observations:\n\n${context}${marketSection}${newsSection}${macroSection}${earningsSection}${edgeSection}${tiltSection}\n\nGenerate my pre-market brief.`,
+        role: 'user' as const,
+        content: `Today is ${today}. Here is my pre-market report:\n\n${context}${marketSection}${newsSection}${macroSection}${earningsSection}${edgeSection}${tiltSection}\n\nWrite my brief. Where the SPY market-context block and the report disagree on a level, the report wins.`,
       },
     ],
-  })
+    // Server-side fallback: on a safety decline the API re-runs the request on
+    // a model chosen by refusal category. Not yet typed in SDK 0.95.
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+  }
+  const message = await anthropic.beta.messages.create(
+    params as unknown as Anthropic.Beta.Messages.MessageCreateParamsNonStreaming
+  )
 
-  const responseText = message.content[0].type === 'text' ? message.content[0].text : ''
-
-  const extractField = (text: string, field: string): string => {
-    const match = text.match(new RegExp(`"${field}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`, 's'))
-    return match ? match[1] : ''
+  // The schema guarantees valid JSON only for a reply that finished.
+  if (message.stop_reason === 'max_tokens' || message.stop_reason === 'refusal') {
+    console.error('Pre-market brief stopped early:', message.stop_reason, message.usage)
+    return null
   }
 
+  // Thinking is always on for Opus 5.5, so the text block is not content[0].
+  const text = message.content.find(
+    (b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text'
+  )?.text ?? ''
   try {
-    const cleaned = responseText
-      .replace(/^```json\s*/i, '')
-      .replace(/^```\s*/i, '')
-      .replace(/```\s*$/i, '')
-      .replace(/^\s*\{/, '{')
-      .trim()
-    const jsonMatch = cleaned.match(/\{[\s\S]*\}/)
-    if (!jsonMatch) throw new Error('No JSON found in response')
-    return JSON.parse(jsonMatch[0]) as PreMarketBrief
+    return { version: 2, ...JSON.parse(text) } as PreMarketBriefV2
   } catch {
-    console.error(
-      'Failed to parse Claude pre-market response (attempting field extraction):',
-      responseText
-    )
-    // Truncated or malformed JSON — extract each field individually
-    const brief: PreMarketBrief = {
-      market_condition: extractField(responseText, 'market_condition'),
-      location: extractField(responseText, 'location'),
-      day_type_expectation: extractField(responseText, 'day_type_expectation'),
-      key_levels: extractField(responseText, 'key_levels'),
-      if_then_plan: extractField(responseText, 'if_then_plan'),
-      what_not_to_do: extractField(responseText, 'what_not_to_do'),
-      risk_level: extractField(responseText, 'risk_level'),
-    }
-    const hasContent = Object.values(brief).some((v) => v.length > 0)
-    return hasContent ? brief : null
+    console.error('Failed to parse pre-market brief:', text)
+    return null
   }
 }
