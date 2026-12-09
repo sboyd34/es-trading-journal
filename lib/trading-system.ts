@@ -76,6 +76,7 @@ Tested findings — how much weight each brief input has EARNED (ES/SPY backtest
 - FireLines IP: on the daily pivot it is the CPR pivot (P) under another name, so "above/below IP" carries the CPR result above. FireLines levels are locations, not a hit-rate signal.
 - Opening gap: fill-first vs extension ~50/50 over 459 days, fading it ~0R. Not a reason to trade.
 - 60-min Initial Balance (08:30–09:30 CT): break, break-retest, failed-break fade, distance past the IB and the IB mid as a bias line all ~0R. Context only; the IB is not an approved location.
+- "Above ONH (overnight breakout)" / "below ONL" at 08:50: no edge in the break's direction (SPY, 496 days: with the break +0.03R, CI spans 0). Fading it did better (+0.40R) but those days are simply wider — either side hits 2R on 86% of above-ONH days. Discount this lean input; it is not a reason to go with the break.
 - ORB width rule (OR ≥ 30% of prior-day ATR): wide-OR days showed no better follow-through. Still on the checklist (keep/drop undecided) — mention it, don't lean on it.
 Inputs NOT on this list are untested, not proven: say so rather than treating them as edge.
 `.trim()
