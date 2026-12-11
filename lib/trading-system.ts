@@ -77,6 +77,7 @@ Tested findings — how much weight each brief input has EARNED (ES/SPY backtest
 - Opening gap: fill-first vs extension ~50/50 over 459 days, fading it ~0R. Not a reason to trade.
 - 60-min Initial Balance (08:30–09:30 CT): break, break-retest, failed-break fade, distance past the IB and the IB mid as a bias line all ~0R. Context only; the IB is not an approved location.
 - "Above ONH (overnight breakout)" / "below ONL" at 08:50: no edge in the break's direction (SPY, 496 days: with the break +0.03R, CI spans 0). Fading it did better (+0.40R) but those days are simply wider — either side hits 2R on 86% of above-ONH days. Discount this lean input; it is not a reason to go with the break.
+- The 08:50 open-brief lean: no better than the 08:15 lean traded from the same 08:50 price (SPY +0.21R vs +0.38R over 72 days; ES ~0R both). It follows the 08:30–08:50 move on 2 days in 3, and going with that move was slightly negative. When the 08:50 lean flips against the 08:15 lean, the flip did worse (SPY −0.54R, 13 days — suggestive, not proven). Don't treat an 08:50 flip or upgrade as new information.
 - ORB width rule (OR ≥ 30% of prior-day ATR): wide-OR days showed no better follow-through. Still on the checklist (keep/drop undecided) — mention it, don't lean on it.
 Inputs NOT on this list are untested, not proven: say so rather than treating them as edge.
 `.trim()
