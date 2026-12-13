@@ -82,9 +82,9 @@ export function tradeSizeIssues(
   // ATR plan: /ES only under the ATR gate.
   if (inst === 'ES') {
     if (t.atr_at_entry === null) {
-      unverified.push(`ES with no ATR recorded — the ATR-under-${ATR_PLAN.esMaxAtr} rule can't be checked`)
-    } else if (t.atr_at_entry >= ATR_PLAN.esMaxAtr) {
-      breaches.push(`ES at ATR ${t.atr_at_entry} — /ES needs ATR under ${ATR_PLAN.esMaxAtr}`)
+      unverified.push(`ES with no ATR recorded — the ATR-${ATR_PLAN.esMaxAtr}-or-lower rule can't be checked`)
+    } else if (t.atr_at_entry > ATR_PLAN.esMaxAtr) {
+      breaches.push(`ES at ATR ${t.atr_at_entry} — /ES needs ATR ${ATR_PLAN.esMaxAtr} or lower`)
     }
   }
 

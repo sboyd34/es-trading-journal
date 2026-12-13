@@ -57,10 +57,10 @@ export function computeSizing(p: {
     cap = Math.min(cap, plan.es.maxContracts)
     if (plan.es.allowed === 'pa-phase-2' && mode === 'evaluation') {
       esBlocked = `No /ES on the ${accountSize / 1000}K eval. Use MES.`
-    } else if (atr >= ATR_PLAN.esMaxAtr) {
-      esBlocked = `No /ES — ATR ${atr} is not under ${ATR_PLAN.esMaxAtr}. Use MES.`
+    } else if (atr > ATR_PLAN.esMaxAtr) {
+      esBlocked = `No /ES — ATR ${atr} is above ${ATR_PLAN.esMaxAtr}. Use MES.`
     } else {
-      esNote = `/ES allowed: ATR under ${ATR_PLAN.esMaxAtr}, max ${plan.es.maxContracts} ES.`
+      esNote = `/ES allowed: ATR ${ATR_PLAN.esMaxAtr} or lower, max ${plan.es.maxContracts} ES.`
     }
   }
 

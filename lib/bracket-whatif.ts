@@ -23,7 +23,7 @@ import { POINT_VALUES } from '@/lib/instruments'
 // Trades without one are counted as `noAtr` and left out — never given a
 // guessed ATR. A trade whose stop is too wide for even 1 MES is the plan's
 // SKIP: counted as `skipped`, worth $0. Sizing is MES only; the 300K's /ES
-// option (ATR under 6) changes dollars slightly, not the R result.
+// option (ATR 6 or lower) changes dollars slightly, not the R result.
 //
 // MFE/MAE are hand-entered; a value smaller than the trade's own exit is a
 // typo (nothing closes beyond its best price) and is raised to the exit.

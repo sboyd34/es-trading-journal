@@ -81,7 +81,7 @@ export default function BracketSpecCard() {
       <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 flex items-start gap-3">
         <AlertTriangle className="h-5 w-5 text-amber-400 flex-shrink-0 mt-0.5" />
         <p className="text-sm text-amber-200 leading-relaxed">
-          <span className="font-semibold">/ES only when the 5m ATR is under {ATR_PLAN.esMaxAtr}.</span>{' '}
+          <span className="font-semibold">/ES only when the 5m ATR is {ATR_PLAN.esMaxAtr} or lower.</span>{' '}
           Same ATR stop, same budget. On the 25K and 50K one ES never fits behind an ATR stop, so they trade
           MES. 2+ contracts: half at TP1, the rest at TP2. No runners: the trail counts open profit.
         </p>

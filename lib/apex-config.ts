@@ -51,7 +51,7 @@ export const MES_BRACKET = {
 //   targets   = 1R and 2R of that stop (keeps the plan's 1:2 reward)
 //   contracts = per-trade budget / (stop x $/pt), rounded DOWN; 0 = SKIP
 //   breakeven = when T1 fills (1 contract: target T2, stop to BE at +1R)
-//   /ES       = only when the 5m ATR is UNDER esMaxAtr, sized by the same
+//   /ES       = only when the 5m ATR is esMaxAtr OR LOWER, sized by the same
 //               budget and the account's es.maxContracts. On the 25K/50K the
 //               budget never fits one ES behind an ATR stop, so in practice
 //               /ES is the 300K's.
@@ -78,7 +78,7 @@ export interface AtrSize {
   t1Ticks: number
   t2Ticks: number
   mes: number      // contracts the budget allows (0 = skip)
-  es: number       // 0 unless ATR < esMaxAtr and one ES fits
+  es: number       // 0 unless ATR <= esMaxAtr and one ES fits
   mesRisk: number  // $ per MES at this stop
   esRisk: number   // $ per ES
 }
@@ -99,7 +99,7 @@ export function atrSizing(size: number, atr: number, budget = planFor(size).risk
     t1Ticks: stopTicks * ATR_PLAN.targetsR[0],
     t2Ticks: stopTicks * ATR_PLAN.targetsR[1],
     mes: Math.min(mesCap, fit(mesRisk)),
-    es: atr < ATR_PLAN.esMaxAtr ? Math.min(plan.es.maxContracts, fit(esRisk)) : 0,
+    es: atr <= ATR_PLAN.esMaxAtr ? Math.min(plan.es.maxContracts, fit(esRisk)) : 0,
     mesRisk,
     esRisk,
   }
@@ -153,8 +153,8 @@ export const TRADING_PLAN = {
     breakevenAt: 450,
     minTradingDays: 0,                  // not confirmed for this account
     paTrailLocksAt: 300100,
-    // Under ATR_PLAN, 1 ES fits $375 up to ATR 7.5; the ATR-under-6 gate is
-    // what binds, so /ES here means ATR < 6, at 1 contract (2 at ATR <= 3.75).
+    // Under ATR_PLAN, 1 ES fits $375 up to ATR 7.5; the ATR-6-or-lower gate is
+    // what binds, so /ES here means ATR <= 6, at 1 contract (2 at ATR <= 3.75).
     es: { allowed: 'yes' as EsPermission, maxContracts: 3 },
   },
 } as const

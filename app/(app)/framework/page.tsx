@@ -212,7 +212,7 @@ export default function FrameworkPage() {
                   ['Per-Trade Risk (1:2 reward)', '$60–$75'],
                   ['Default (always)', '/MES — sized from ATR'],
                   ['Breakeven Trigger', 'When T1 (+1R) fills'],
-                  ['/ES (authorized only)', 'ATR under 6 and 1 ES fits $75 — rarely'],
+                  ['/ES (authorized only)', 'ATR 6 or lower and 1 ES fits $75 — rarely'],
                 ]}
               />
               <div className="mt-4">
@@ -226,7 +226,7 @@ export default function FrameworkPage() {
               <KVTable
                 rows={[
                   ['Account Status', 'Eval OR PA — available in both'],
-                  ['5m ATR', 'Under 6'],
+                  ['5m ATR', '6 or lower'],
                 ]}
               />
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-3 leading-relaxed">
@@ -313,7 +313,7 @@ export default function FrameworkPage() {
                   ['Per-Trade Risk (1:2 reward)', '$100–$125'],
                   ['Default (always)', '/MES — sized from ATR'],
                   ['Breakeven Trigger', 'When T1 (+1R) fills'],
-                  ['/ES (authorized only)', 'ATR under 6 and 1 ES fits $125 — rarely'],
+                  ['/ES (authorized only)', 'ATR 6 or lower and 1 ES fits $125 — rarely'],
                 ]}
               />
               <div className="mt-4">
@@ -327,7 +327,7 @@ export default function FrameworkPage() {
               <KVTable
                 rows={[
                   ['Account Status', 'Eval OR PA — available in both'],
-                  ['5m ATR', 'Under 6'],
+                  ['5m ATR', '6 or lower'],
                 ]}
               />
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-3 leading-relaxed">
@@ -417,7 +417,7 @@ export default function FrameworkPage() {
                 rows={[
                   ['Per-Trade Risk (1:2 reward)', '$300–$375'],
                   ['/MES', 'Sized from ATR up to $375'],
-                  ['/ES', 'ATR under 6: 1 ES (2 at ATR ≤ 3.75)'],
+                  ['/ES', 'ATR 6 or lower: 1 ES (2 at ATR ≤ 3.75)'],
                   ['Breakeven Trigger', 'When T1 (+1R) fills'],
                 ]}
               />
@@ -476,8 +476,8 @@ export default function FrameworkPage() {
               { label: 'Default Instrument', values: ['/MES', '/MES', '/MES; /ES under ATR 6'] },
               { label: 'Stop / Targets (all)', values: ['1× 5m ATR · 1R / 2R', '1× 5m ATR · 1R / 2R', '1× 5m ATR · 1R / 2R'] },
               { label: 'MES at 5m ATR 8 (8-pt stop)', values: ['1 ($40)', '3 ($120)', '9 ($360)'] },
-              { label: '1 ES Fits the Budget Up To', values: ['ATR 1.50', 'ATR 2.50', 'ATR 7.50 (gate: under 6)'] },
-              { label: '/ES Available During Eval?', values: ['YES — ATR under 6', 'YES — ATR under 6', 'YES — ATR under 6'] },
+              { label: '1 ES Fits the Budget Up To', values: ['ATR 1.50', 'ATR 2.50', 'ATR 7.50 (gate: 6 or lower)'] },
+              { label: '/ES Available During Eval?', values: ['YES — ATR 6 or lower', 'YES — ATR 6 or lower', 'YES — ATR 6 or lower'] },
               { label: 'Loss Limit', values: ['3 losers = done', '3 losers = done', '3 losers = done'] },
               { label: 'Cooldown After Loss', values: ['10 min', '10 min', '10 min'] },
               { label: 'Max Payouts Per PA', values: ['6', '6', '—'] },
