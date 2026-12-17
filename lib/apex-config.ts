@@ -119,7 +119,7 @@ export const TRADING_PLAN = {
     rewardRisk: 2,
     dailyLossHard: 150,                 // = two full-risk losers; kept when 3 losers became the limit
     maxLosers: 3,                       // raised from 2 by the trader 2026-11-24
-    dailyProfitTarget: 225,             // set by the trader 2026-11-24 (was the PDF's $180–225 range)
+    dailyProfitTarget: 150,             // = the daily stop; set by the trader 2026-12-17 (was $225)
     breakevenAt: 100,                   // bracket-era $ trigger; under ATR_PLAN breakeven is at T1 (+1R)
     minTradingDays: 7,
     paTrailLocksAt: 25100,
@@ -133,7 +133,7 @@ export const TRADING_PLAN = {
     rewardRisk: 2,
     dailyLossHard: 250,
     maxLosers: 3,                       // raised from 2 by the trader 2026-11-24
-    dailyProfitTarget: 375,             // set by the trader 2026-11-24 (was the PDF's $300–375 range)
+    dailyProfitTarget: 250,             // = the daily stop, also set as Tradovate's daily profit limit; set by the trader 2026-12-17 (was $375)
     breakevenAt: 150,
     minTradingDays: 0,
     paTrailLocksAt: 50100,

@@ -26,8 +26,8 @@ const day50k = [es(5, -103.1), es(6, 268.8, 2), es(14, 146.9), es(15, -140.6), e
 const f50 = accountDayFacts(day50k, { account_size: 50000, mode: 'evaluation' })!
 check('50K: hard stop is the 3rd loser, #16 — not the -$250 net', [f50.hardStopAt, f50.hardStopReason], [16, 'loser #3 of the day (plan: 3 losers, done)'])
 check('50K: #17-18 traded after the stop', f50.tradesAfterHardStop, [17, 18])
-// Running 50K net: -103.1, 165.7, 312.6, 172.0, 56.4, 350.2, 544.0 — first at $375 on the last trade.
-check('50K: profit target ($375) reached at #18, nothing after', [f50.profitTargetAt, f50.tradesAfterProfitTarget], [18, []])
+// Running 50K net: -103.1, 165.7, 312.6, 172.0, 56.4, 350.2, 544.0 — first at $250 on #14.
+check('50K: profit cap ($250) reached at #14, #15-18 traded after it', [f50.profitTargetAt, f50.tradesAfterProfitTarget], [14, [15, 16, 17, 18]])
 check('50K: 2x ES on #6, #17, #18', f50.sizeBreaches.map((b) => b.no), [6, 17, 18])
 check('50K: day finished green', Math.round(f50.net * 100) / 100, 544)
 check('bracket era: no ATR checks, nothing unverified', f50.unverified, [])
@@ -37,8 +37,8 @@ const f25 = accountDayFacts(day25k, { account_size: 25000, mode: 'evaluation' })
 check('25K: stop at #9, the 3rd loser', f25.hardStopAt, 9)
 check('25K: 4 losers', f25.losers, 4)
 check('25K eval: 1x ES is allowed — no size breaches', f25.sizeBreaches, [])
-// Running 25K net: 146.9, 31.3, 178.2, 237.6 — first at $225 on #4.
-check('25K: profit target ($225) reached at #4', f25.profitTargetAt, 4)
+// Running 25K net: 146.9, 31.3, 178.2, 237.6 — first at $150 on #3.
+check('25K: profit cap ($150) reached at #3', f25.profitTargetAt, 3)
 check('25K: 2x ES still breaches the 1-contract max', accountDayFacts([es(1, 200, 2)], { account_size: 25000, mode: 'evaluation' })!.sizeBreaches.map((b) => b.no), [1])
 
 const big = accountDayFacts([mes(1, -160), mes(2, 20)], { account_size: 25000, mode: 'evaluation' })!
