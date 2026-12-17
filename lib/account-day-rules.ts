@@ -40,6 +40,10 @@ export interface AccountDayFacts {
   profitTarget: number
   profitTargetAt: number | null
   tradesAfterProfitTarget: number[]
+  // The plan's trades-a-day limit: the trade that used the last one, and trades after it.
+  maxTrades: number
+  tradeLimitAt: number | null
+  tradesAfterTradeLimit: number[]
   sizeBreaches: SizeBreach[]
   // ATR-plan trades whose stop or ATR wasn't recorded, so a check couldn't
   // run on them (unverified, not a violation).
@@ -121,12 +125,16 @@ export function accountDayFacts(trades: DayTrade[], account: AccountForRules): A
   let hardStopAt: number | null = null
   let hardStopReason: string | null = null
   let profitTargetAt: number | null = null
+  let tradeLimitAt: number | null = null
+  let count = 0
   const sizeBreaches: SizeBreach[] = []
   const unverified: SizeBreach[] = []
 
   for (const t of trades) {
     net += t.net_pnl
+    count++
     if (t.net_pnl < 0) losers++
+    if (tradeLimitAt === null && count >= plan.maxTrades) tradeLimitAt = t.no
 
     if (hardStopAt === null) {
       if (losers >= plan.maxLosers) {
@@ -153,6 +161,9 @@ export function accountDayFacts(trades: DayTrade[], account: AccountForRules): A
     profitTarget: plan.dailyProfitTarget,
     profitTargetAt,
     tradesAfterProfitTarget: profitTargetAt === null ? [] : trades.filter((t) => t.no > profitTargetAt!).map((t) => t.no),
+    maxTrades: plan.maxTrades,
+    tradeLimitAt,
+    tradesAfterTradeLimit: tradeLimitAt === null ? [] : trades.filter((t) => t.no > tradeLimitAt!).map((t) => t.no),
     sizeBreaches,
     unverified,
   }
@@ -169,6 +180,9 @@ export function accountDayFactLines(f: AccountDayFacts): string[] {
   if (f.profitTargetAt !== null) {
     lines.push(`Daily profit target (+$${f.profitTarget}) reached at trade #${f.profitTargetAt}; ` +
       (f.tradesAfterProfitTarget.length ? `traded after it: ${nos(f.tradesAfterProfitTarget)} (plan: "then stop")` : 'stopped — respected'))
+  }
+  if (f.tradesAfterTradeLimit.length) {
+    lines.push(`Trade limit (${f.maxTrades} a day) used at trade #${f.tradeLimitAt}; traded after it: ${nos(f.tradesAfterTradeLimit)} — VIOLATION`)
   }
   lines.push(f.sizeBreaches.length
     ? `Size / risk breaches: ${f.sizeBreaches.map((b) => `#${b.no} ${b.detail}`).join('; ')}`

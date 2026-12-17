@@ -95,11 +95,15 @@ export default function RiskRulesBars({ todayTrades, accounts, riskRules }: Risk
           const lossHit = u.dailyLoss >= g.dailyLossLimit
           const losersHit = u.losers >= g.maxLosers
           const capHit = facts !== null && facts.profitTargetAt !== null
+          const tradesHit = facts !== null && facts.tradeLimitAt !== null
           const nos = (ns: number[]) => ns.map((n) => `#${n}`).join(', ')
           const violations: string[] = []
           if (facts) {
             if (facts.tradesAfterHardStop.length) {
               violations.push(`Traded after the hard stop (#${facts.hardStopAt}): ${nos(facts.tradesAfterHardStop)}`)
+            }
+            if (facts.tradesAfterTradeLimit.length) {
+              violations.push(`Traded past ${facts.maxTrades} trades a day (#${facts.tradeLimitAt}): ${nos(facts.tradesAfterTradeLimit)}`)
             }
             if (facts.tradesAfterProfitTarget.length) {
               violations.push(`Traded after the +$${facts.profitTarget} cap (#${facts.profitTargetAt}): ${nos(facts.tradesAfterProfitTarget)}`)
@@ -131,6 +135,14 @@ export default function RiskRulesBars({ todayTrades, accounts, riskRules }: Risk
                 />
                 {facts && (
                   <RuleBar
+                    label="Trades Today"
+                    current={g.trades.length}
+                    max={facts.maxTrades}
+                    format={(v) => `${v} trade${v !== 1 ? 's' : ''}`}
+                  />
+                )}
+                {facts && (
+                  <RuleBar
                     label="Daily Profit Cap"
                     current={Math.max(facts.net, 0)}
                     max={facts.profitTarget}
@@ -156,7 +168,7 @@ export default function RiskRulesBars({ todayTrades, accounts, riskRules }: Risk
                 'mt-4 px-3 py-2 rounded-lg text-xs font-medium',
                 lossHit || losersHit || violations.length > 0
                   ? 'bg-red-500/10 text-red-400 border border-red-500/20'
-                  : capHit || u.dailyLoss >= g.dailyLossLimit * 0.8
+                  : capHit || tradesHit || u.dailyLoss >= g.dailyLossLimit * 0.8
                   ? 'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20'
                   : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
               )}>
@@ -166,10 +178,12 @@ export default function RiskRulesBars({ todayTrades, accounts, riskRules }: Risk
                   ? g.losersMode === 'total'
                     ? `${g.maxLosers} LOSERS — Day is done`
                     : 'CONSECUTIVE LOSS LIMIT — Take a break'
-                  : capHit
-                  ? `PROFIT CAP HIT (+$${facts!.profitTarget}) — Day is done`
                   : violations.length > 0
                   ? 'Plan broken today — see the checks above'
+                  : capHit
+                  ? `PROFIT CAP HIT (+$${facts!.profitTarget}) — Day is done`
+                  : tradesHit
+                  ? `${facts!.maxTrades} TRADES TAKEN — Day is done`
                   : 'Risk rules OK — Trade with discipline'}
               </div>
             </div>

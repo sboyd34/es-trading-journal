@@ -6,7 +6,7 @@ import { tradeSizeIssues } from '@/lib/account-day-rules'
 // plan's DAILY rules (lib/apex-config TRADING_PLAN) and compare the P&L the
 // plan would have kept against what actually happened.
 //
-// After each trade, in order: hard daily stop → loser limit (plan.maxLosers) → profit target.
+// After each trade, in order: hard daily stop → loser limit (plan.maxLosers) → profit target → trades a day (plan.maxTrades).
 // The first one that fires ends the day; later trades count as skipped.
 // The profit target fires once the day's running P&L reaches it.
 //
@@ -84,6 +84,7 @@ export function replayPlan(trades: Trade[], accounts: ApexAccount[]): ReplaySumm
         if (running <= -plan.dailyLossHard) stopReason = `Hard daily stop (-$${plan.dailyLossHard})`
         else if (losers >= plan.maxLosers) stopReason = `${plan.maxLosers} losers`
         else if (running >= plan.dailyProfitTarget) stopReason = `Profit target (+$${plan.dailyProfitTarget})`
+        else if (i + 1 >= plan.maxTrades) stopReason = `${plan.maxTrades} trades a day`
         if (stopReason !== null) stopAfter = i + 1
       }
       return { trade, taken, flags }
