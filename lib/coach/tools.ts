@@ -284,6 +284,7 @@ async function run(name: string, input: Record<string, unknown>, ctx: Ctx): Prom
                 risk_per_trade: plan.riskPerTrade,
                 daily_loss_limit: plan.dailyLossHard,
                 max_losers_per_day: plan.maxLosers,
+                max_trades_per_day: plan.maxTrades,
                 daily_profit_target: plan.dailyProfitTarget,
                 es_max_contracts: plan.es.maxContracts,
               }

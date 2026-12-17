@@ -41,10 +41,17 @@ check('25K eval: 1x ES is allowed — no size breaches', f25.sizeBreaches, [])
 check('25K: profit cap ($150) reached at #3', f25.profitTargetAt, 3)
 check('25K: 2x ES still breaches the 1-contract max', accountDayFacts([es(1, 200, 2)], { account_size: 25000, mode: 'evaluation' })!.sizeBreaches.map((b) => b.no), [1])
 
+function run3() { return accountDayFacts([mes(1, 10), mes(2, -10), mes(3, 10)], { account_size: 50000, mode: 'evaluation' })! }
+
 const big = accountDayFacts([mes(1, -160), mes(2, 20)], { account_size: 25000, mode: 'evaluation' })!
 check('25K: -$160 single loser trips the -$150 net stop', [big.hardStopAt, big.hardStopReason, big.tradesAfterHardStop], [1, 'day net reached -$150 hard stop', [2]])
 check('bracket era: 2 MES is within the bracket', big.sizeBreaches, [])
 check('bracket era: 3 MES breaches the 2-contract bracket', accountDayFacts([mes(1, 30, 3)], { account_size: 50000, mode: 'evaluation' })!.sizeBreaches.map((b) => b.no), [1])
+
+// 3 trades a day: the 50K day above used its 3rd trade on #14, so #15-18 came after it.
+check('50K: 3-trade limit used at #14, #15-18 traded after it', [f50.tradeLimitAt, f50.tradesAfterTradeLimit], [14, [15, 16, 17, 18]])
+check('3 trades exactly: limit used, nothing after', [run3().tradeLimitAt, run3().tradesAfterTradeLimit], [3, []])
+check('2 trades: limit not reached', accountDayFacts([mes(1, 10), mes(2, 10)], { account_size: 50000, mode: 'evaluation' })!.tradeLimitAt, null)
 
 check('no written plan (100K) returns null', accountDayFacts([es(1, 10)], { account_size: 100000, mode: 'evaluation' }), null)
 
