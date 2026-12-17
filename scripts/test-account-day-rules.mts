@@ -62,8 +62,9 @@ check('ATR: 3-pt stop at ATR 18 breaches the ATR stop', run([t(1, 'MES', 1, 3, 1
   ["3 pt stop vs the plan's 18 pt (1x ATR 18)"])
 // 10% slack on a hand-read ATR: plan 8.25 -> 9.0 ok (0.75 <= 0.825), 9.25 not.
 check('ATR: slack is 10% of the plan stop', run([t(1, 'MES', 1, 9, 8.22), t(2, 'MES', 1, 9.25, 8.22)], 50000).sizeBreaches.map((b) => b.no), [2])
-// /ES gate: under 6 only.
-check('ATR: ES at ATR 5 on the 300K is clean; at 6 it breaches the gate', run([t(1, 'ES', 1, 5, 5), t(2, 'ES', 1, 6, 6)], 300000).sizeBreaches.map((b) => b.no), [2])
+// /ES gate: ATR 6 or lower (changed from "under 6" by the trader 2026-12-11).
+check('ATR: ES at ATR 6 on the 300K is clean; at 6.25 it breaches the gate', run([t(1, 'ES', 1, 6, 6), t(2, 'ES', 1, 6.25, 6.25)], 300000).sizeBreaches.map((b) => b.detail),
+  ['ES at ATR 6.25 — /ES needs ATR 6 or lower'])
 check('ATR: ES on the 25K at ATR 4 risks $200 > $75', run([t(1, 'ES', 1, 4, 4)], 25000).sizeBreaches.map((b) => b.no), [1])
 // Missing data is unverified, never a breach.
 const u = run([t(1, 'MES', 1, null, 8), t(2, 'MES', 1, 8, null), t(3, 'ES', 1, 4, null)], 300000)
