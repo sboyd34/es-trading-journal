@@ -6,7 +6,8 @@ import { cn, getMoodEmoji, formatCurrency } from '@/lib/utils'
 import { createClient } from '@/lib/supabase/client'
 import toast from 'react-hot-toast'
 import { Mic, Square, Camera, ChevronDown, ChevronUp, Newspaper, ExternalLink } from 'lucide-react'
-import { CONFLUENCE_TAGS, setupOptions, isRetiredSetup as isRetired } from '@/lib/trading-system'
+import { setupOptions, isRetiredSetup as isRetired, isConfluenceTag } from '@/lib/trading-system'
+import ConfluencePicker from '@/components/journal/ConfluencePicker'
 import type { GateAnswers } from '@/components/journal/FiveWordGateModal'
 import ImageUploadSlot from '@/components/ui/ImageUploadSlot'
 
@@ -63,15 +64,12 @@ export default function TradeAnnotationForm({
   const [notes, setNotes] = useState(trade.notes || '')
   const [reflection, setReflection] = useState(trade.reflection || '')
   const [tags, setTags] = useState(() => {
-    const existing = (trade.tags || []).filter((t) => t !== 'off-plan')
+    const fromGate = (gateAnswers?.confluence ?? []).filter((c) => !(trade.tags || []).includes(c))
+    const existing = [...(trade.tags || []), ...fromGate].filter((t) => t !== 'off-plan')
     if (initialInPlan === false) return ['off-plan', ...existing].join(', ')
     return existing.join(', ')
   })
   const tagList = useMemo(() => tags.split(',').map((t) => t.trim()).filter(Boolean), [tags])
-  function toggleTag(tag: string) {
-    const next = tagList.includes(tag) ? tagList.filter((t) => t !== tag) : [...tagList, tag]
-    setTags(next.join(', '))
-  }
   const [instrument, setInstrument] = useState(trade.instrument || 'ES')
   const [accountId, setAccountId] = useState<string | null>(trade.account_id ?? null)
   const [accounts, setAccounts] = useState<ApexAccount[]>([])
@@ -880,25 +878,14 @@ export default function TradeAnnotationForm({
       {!offSystem && (
         <div>
           <label className="block text-sm font-medium text-gray-300 mb-1.5">Confluence</label>
-          <div className="flex flex-wrap gap-1.5 mb-3">
-            {CONFLUENCE_TAGS.map((c) => {
-              const on = tagList.includes(c)
-              return (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => toggleTag(c)}
-                  className={cn(
-                    'px-2.5 py-1 rounded-md border text-xs font-medium transition',
-                    on
-                      ? 'border-blue-500/60 bg-blue-500/15 text-blue-300'
-                      : 'border-gray-700 bg-gray-800 text-gray-400 hover:text-gray-200'
-                  )}
-                >
-                  {c}
-                </button>
-              )
-            })}
+          <div className="mb-3">
+            <ConfluencePicker
+              value={tagList.filter(isConfluenceTag)}
+              onChange={(next) => setTags([...tagList.filter((t) => !isConfluenceTag(t)), ...next].join(', '))}
+            />
+            {!tagList.some(isConfluenceTag) && (
+              <p className="text-xs text-amber-400 mt-1.5">No confluence logged. One reason alone isn&apos;t a plan trade.</p>
+            )}
           </div>
           <label className="block text-sm font-medium text-gray-300 mb-1.5">Tags</label>
           <input

@@ -4,7 +4,8 @@ import { useState, useMemo } from 'react'
 import { Trade } from '@/types'
 import { cn, formatCurrency } from '@/lib/utils'
 import { ShieldCheck, TrendingUp, TrendingDown, Minus } from 'lucide-react'
-import { SYSTEM_LOCATIONS, setupOptions, isRetiredSetup } from '@/lib/trading-system'
+import { SYSTEM_LOCATIONS, setupOptions, isRetiredSetup, isConfluenceTag } from '@/lib/trading-system'
+import ConfluencePicker from '@/components/journal/ConfluencePicker'
 import { classifyWindow } from '@/lib/trade-flags'
 
 export interface GateAnswers {
@@ -13,6 +14,7 @@ export interface GateAnswers {
   trigger: string
   location: string
   risk: string
+  confluence: string[]
   inPlan: boolean
 }
 
@@ -60,18 +62,21 @@ export default function FiveWordGateModal({ trade, trades = [], onComplete, onCa
   const [trigger, setTrigger] = useState(trade?.trade_trigger ?? '')
   const [location, setLocation] = useState(trade?.trade_location ?? '')
   const [risk, setRisk] = useState(trade?.trade_risk ?? '')
+  const [confluence, setConfluence] = useState<string[]>(() => (trade?.tags ?? []).filter(isConfluenceTag))
   const [inPlan, setInPlan] = useState<boolean | null>(null)
   const [confirmed, setConfirmed] = useState(false)
 
-  const allFilled = bias !== null && setup !== '' && trigger.trim() !== '' && location !== '' && risk.trim() !== '' && inPlan !== null
+  const allFilled = bias !== null && setup !== '' && trigger.trim() !== '' && location !== '' && risk.trim() !== '' && inPlan !== null &&
+    // An in-plan trade needs at least one confluence on top of the setup.
+    (inPlan === false || confluence.length > 0)
   const canProceed = allFilled && confirmed
 
   function handleContinue() {
     if (!canProceed) return
-    onComplete({ bias: bias!, setup, trigger, location, risk, inPlan: inPlan! })
+    onComplete({ bias: bias!, setup, trigger, location, risk, confluence, inPlan: inPlan! })
   }
 
-  const filledCount = [bias !== null, setup !== '', trigger.trim() !== '', location !== '', risk.trim() !== ''].filter(Boolean).length
+  const filledCount = [bias !== null, setup !== '', trigger.trim() !== '', location !== '', risk.trim() !== '', confluence.length > 0].filter(Boolean).length
 
   // Probability score: computed as soon as setup + bias are selected
   const probScore = useMemo<ProbScore | null>(() => {
@@ -159,7 +164,7 @@ export default function FiveWordGateModal({ trade, trades = [], onComplete, onCa
       <div className="flex items-center gap-2 bg-blue-500/10 border border-blue-500/30 rounded-lg px-3 py-2.5">
         <ShieldCheck className="h-4 w-4 text-blue-400 shrink-0" />
         <span className="text-sm font-medium text-blue-300">
-          Hard Operating Rule — state all five before proceeding
+          Hard Operating Rule — state all six before proceeding
         </span>
       </div>
 
@@ -240,6 +245,15 @@ export default function FiveWordGateModal({ trade, trades = [], onComplete, onCa
         />
       </div>
 
+      {/* 6. Confluence */}
+      <div>
+        <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">6 · Confluence</p>
+        <ConfluencePicker value={confluence} onChange={setConfluence} />
+        {confluence.length === 0 && (
+          <p className="text-xs text-amber-400 mt-1.5">Pick at least one. The setup alone is one reason, not a trade.</p>
+        )}
+      </div>
+
       {/* In plan? */}
       <div>
         <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Was this trade in your plan?</p>
@@ -275,14 +289,14 @@ export default function FiveWordGateModal({ trade, trades = [], onComplete, onCa
       {/* Progress bar */}
       <div>
         <div className="flex gap-1 mb-2">
-          {[bias !== null, setup !== '', trigger.trim() !== '', location !== '', risk.trim() !== ''].map((filled, i) => (
+          {[bias !== null, setup !== '', trigger.trim() !== '', location !== '', risk.trim() !== '', confluence.length > 0].map((filled, i) => (
             <div
               key={i}
               className={cn('h-1 flex-1 rounded-full transition', filled ? 'bg-blue-500' : 'bg-gray-700')}
             />
           ))}
         </div>
-        <p className="text-xs text-gray-500 text-right">{filledCount}/5 complete</p>
+        <p className="text-xs text-gray-500 text-right">{filledCount}/6 complete</p>
       </div>
 
       {/* Pre-trade probability score */}
@@ -317,7 +331,7 @@ export default function FiveWordGateModal({ trade, trades = [], onComplete, onCa
               Historical edge for <span className="text-gray-200 font-medium">{probScore.label}</span>
               {probScore.tier === 'no-window' && ' — not enough data for this time window yet'}
               {probScore.tier === 'setup-only' && ' — not enough data for this bias+window combination yet'}
-              . {isWeak ? 'Below-average edge — proceed only with A+ confluence.' : isStrong ? 'Strong edge. Proceed if all five gate answers are solid.' : 'Moderate edge. Confirm your location and trigger are clean.'}
+              . {isWeak ? 'Below-average edge — proceed only with A+ confluence.' : isStrong ? 'Strong edge. Proceed if all six gate answers are solid.' : 'Moderate edge. Confirm your location and trigger are clean.'}
             </p>
           </div>
         )
@@ -335,7 +349,7 @@ export default function FiveWordGateModal({ trade, trades = [], onComplete, onCa
           <span className="text-sm text-gray-300 group-hover:text-white transition leading-snug">
             {inPlan === false
               ? 'I acknowledge this was an off-plan trade and I am logging it for review.'
-              : 'I can state all five clearly and this trade matches my system.'}
+              : 'I can state all six clearly and this trade matches my system.'}
           </span>
         </label>
       )}

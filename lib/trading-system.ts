@@ -21,6 +21,10 @@ export const CONFLUENCE_TAGS = [
   'IB',
 ] as const
 
+export function isConfluenceTag(tag: string): boolean {
+  return (CONFLUENCE_TAGS as readonly string[]).includes(tag)
+}
+
 // Setup names used before the playbook was trimmed to three (2026-12-18).
 // No longer offered as setups, but trades already tagged with them keep their
 // tag and still show up in history, reports and playbook stats.
