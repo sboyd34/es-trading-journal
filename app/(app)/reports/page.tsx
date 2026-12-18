@@ -24,7 +24,7 @@ import {
   Legend,
 } from 'recharts'
 import { Sparkles, Loader2 } from 'lucide-react'
-import { SYSTEM_SETUPS } from '@/lib/trading-system'
+import { SYSTEM_SETUPS, RETIRED_SETUPS, canonicalSetup } from '@/lib/trading-system'
 import toast from 'react-hot-toast'
 
 type Tab = 'overview' | 'hourly' | 'rmultiple' | 'maemfe' | 'bracket' | 'drawdown' | 'direction' | 'emotion' | 'whatif' | 'setups' | 'dayofweek' | 'emotiongrade' | 'location'
@@ -107,18 +107,22 @@ function isInPrimaryWindow(entryTime: string): boolean {
   }
 }
 
-const SETUP_KEYS = SYSTEM_SETUPS.filter((s) => s !== 'No Setup')
+// Current setups first, then retired ones so trades logged under the old
+// playbook still show in the history.
+const SETUP_KEYS: string[] = [
+  ...SYSTEM_SETUPS.filter((s) => s !== 'No Setup'),
+  ...RETIRED_SETUPS,
+]
 
 // Row headers only — the matrix is narrow and full setup names overflow the label column.
 const SETUP_LABELS: Record<string, string> = {
   'Divergence/Trendline Break': 'Divergence/TB',
-  'Fresh Supply/Demand': 'Supply/Demand',
 }
 const setupLabel = (s: string) => SETUP_LABELS[s] ?? s
 
 function matchSetupName(trade: Trade): string | null {
   // An exact dropdown tag wins outright — free-text notes must not override it.
-  const tag = (trade.setup_tag ?? '').trim()
+  const tag = canonicalSetup(trade.setup_tag)
   const exact = SETUP_KEYS.find((s) => s === tag)
   if (exact) return exact
 
@@ -131,7 +135,7 @@ function matchSetupName(trade: Trade): string | null {
   if (raw.includes('vah') || raw.includes('val ') || raw.includes('value area')) return 'VAH/VAL Bounce'
   if (raw.includes('divergence') || raw.includes('trendline')) return 'Divergence/Trendline Break'
   if (raw.includes('confluence')) return 'A+ Confluence'
-  if (raw.includes('supply') || raw.includes('demand')) return 'Fresh Supply/Demand'
+  if (raw.includes('supply') || raw.includes('demand')) return 'Supply/Demand'
   if (raw.includes('fireline')) return 'FireLines Level'
   if (raw.includes('price action')) return 'Price Action'
   return null

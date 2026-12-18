@@ -9,6 +9,7 @@ import { formatCurrency, cn, getGradeColor, getMoodEmoji } from '@/lib/utils'
 import EquityCurve from '@/components/dashboard/EquityCurve'
 import { classifyWindow, ctTimeLabel } from '@/lib/trade-flags'
 import { POINT_VALUES } from '@/lib/instruments'
+import { canonicalSetup } from '@/lib/trading-system'
 import { format, parseISO } from 'date-fns'
 import toast from 'react-hot-toast'
 import {
@@ -168,7 +169,7 @@ export default function PlaybookSetupDetailPage() {
     setEntryCriteria(s.entry_criteria || '')
     setExitCriteria(s.exit_criteria || '')
     setTags((s.tags || []).join(', '))
-    setTrades(((tradeData as Trade[]) || []).filter((t) => t.setup_tag === s.name))
+    setTrades(((tradeData as Trade[]) || []).filter((t) => canonicalSetup(t.setup_tag) === canonicalSetup(s.name)))
     setLoading(false)
   }, [supabase, params.id])
 

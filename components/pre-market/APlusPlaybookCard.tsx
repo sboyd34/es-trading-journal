@@ -49,7 +49,7 @@ const STEPS: PlaybookStep[] = [
     icon: <ListChecks className="h-4 w-4" />,
     title: 'Run the checklist',
     detail:
-      'A+ only satisfies "approved location" + direction. You still owe the rest: does it map to one of the 6 setups, and is 1H bias aligned (the chip is single-timeframe)?',
+      'A+ only satisfies "approved location" + direction. You still owe the rest: does it map to one of the 3 setups, and is 1H bias aligned (the chip is single-timeframe)?',
   },
   {
     n: 3,
@@ -148,10 +148,10 @@ export default function APlusPlaybookCard() {
       {/* Setup-match reminder — A+ must resolve to one of these */}
       <div className="rounded-lg border border-gray-700/50 bg-gray-900/40 p-4">
         <p className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">
-          Step 2 — A+ must resolve to one of your 6 setups
+          Step 2 — A+ must resolve to one of your 3 setups
         </p>
         <div className="flex flex-wrap gap-2">
-          {SYSTEM_SETUPS.map((setup) => (
+          {SYSTEM_SETUPS.filter((s) => s !== 'No Setup').map((setup) => (
             <span
               key={setup}
               className="rounded-md border border-gray-600/50 bg-gray-800/60 px-2.5 py-1 text-xs font-medium text-gray-200"

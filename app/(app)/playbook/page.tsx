@@ -8,10 +8,11 @@ import { Modal } from '@/components/ui/Modal'
 import toast from 'react-hot-toast'
 import { Plus, Tag, BarChart2, ChevronRight, X, Download, ArrowUpRight } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
-import { PLAYBOOK_SETUPS } from '@/lib/trading-system'
+import { PLAYBOOK_SETUPS, CONFLUENCE_TAGS, canonicalSetup, isRetiredSetup } from '@/lib/trading-system'
 import Link from 'next/link'
 
 interface SetupWithStats extends PlaybookSetup {
+  retired: boolean
   tradeCount: number
   winRate: number
   avgPnL: number
@@ -56,19 +57,24 @@ export default function PlaybookPage() {
   }, [loadData])
 
   const setupsWithStats = useMemo<SetupWithStats[]>(() => {
-    return setups.map((setup) => {
-      const setupTrades = trades.filter((t) => t.setup_tag === setup.name)
+    const withStats = setups.map((setup) => {
+      const setupTrades = trades.filter((t) => canonicalSetup(t.setup_tag) === canonicalSetup(setup.name))
       const winners = setupTrades.filter((t) => t.net_pnl > 0)
       const totalPnL = setupTrades.reduce((s, t) => s + t.net_pnl, 0)
       return {
         ...setup,
+        retired: isRetiredSetup(setup.name),
         tradeCount: setupTrades.length,
         winRate: setupTrades.length ? (winners.length / setupTrades.length) * 100 : 0,
         avgPnL: setupTrades.length ? totalPnL / setupTrades.length : 0,
         totalPnL,
       }
     })
+    // Current setups first; retired ones (now confluence) sink to the bottom.
+    return [...withStats.filter((s) => !s.retired), ...withStats.filter((s) => s.retired)]
   }, [setups, trades])
+
+  const activeCount = setupsWithStats.filter((s) => !s.retired).length
 
   function resetForm() {
     setName('')
@@ -119,7 +125,7 @@ export default function PlaybookPage() {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) throw new Error('Not authenticated')
 
-      const existingNames = new Set(setups.map((s) => s.name))
+      const existingNames = new Set(setups.map((s) => canonicalSetup(s.name)))
       const toInsert = PLAYBOOK_SETUPS.filter((s) => !existingNames.has(s.name)).map((s) => ({
         user_id: user.id,
         ...s,
@@ -156,7 +162,7 @@ export default function PlaybookPage() {
   const selectedTrades = useMemo(() => {
     if (!selectedSetup) return []
     return trades
-      .filter((t) => t.setup_tag === selectedSetup.name)
+      .filter((t) => canonicalSetup(t.setup_tag) === canonicalSetup(selectedSetup.name))
       .sort((a, b) => new Date(b.entry_time).getTime() - new Date(a.entry_time).getTime())
   }, [selectedSetup, trades])
 
@@ -166,7 +172,9 @@ export default function PlaybookPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-white">Playbook</h1>
-          <p className="text-sm text-gray-400 mt-1">{setups.length} setups defined</p>
+          <p className="text-sm text-gray-400 mt-1">
+            {activeCount} setup{activeCount !== 1 ? 's' : ''} · confluence: {CONFLUENCE_TAGS.join(', ')}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -200,12 +208,19 @@ export default function PlaybookPage() {
                 <p className="text-gray-600 text-sm mt-1">Create your first setup to track your edge</p>
               </div>
             ) : (
-              setupsWithStats.map((setup) => (
+              setupsWithStats.map((setup, i) => (
+                <div key={setup.id}>
+                {setup.retired && (i === 0 || !setupsWithStats[i - 1].retired) && (
+                  <div className="pt-3 pb-1">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Retired — now confluence</p>
+                    <p className="text-[11px] text-gray-600 mt-0.5">Kept so old trades and their stats stay visible. Not setups anymore.</p>
+                  </div>
+                )}
                 <div
-                  key={setup.id}
                   onClick={() => setSelectedSetup(setup)}
                   className={cn(
                     'bg-gray-800/50 border rounded-xl p-4 cursor-pointer transition hover:border-gray-600',
+                    setup.retired && 'opacity-60',
                     selectedSetup?.id === setup.id
                       ? 'border-blue-500/50 bg-blue-500/5'
                       : 'border-gray-700/50'
@@ -253,6 +268,7 @@ export default function PlaybookPage() {
                       ))}
                     </div>
                   )}
+                </div>
                 </div>
               ))
             )}

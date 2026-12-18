@@ -85,7 +85,7 @@ export function computeTradeFlags(_trade: Trade, _allTrades: Trade[]): TradeFlag
   return []
 }
 
-// A "system" trade is one that followed (or attempted to follow) the 5-setup
+// A "system" trade is one that followed (or attempted to follow) the
 // playbook. F-graded trades are off-system (discipline lapses) and should be
 // excluded from any stat that measures the system's performance — win rate,
 // expectancy, by-setup, by-time-window. They are still included in raw P&L

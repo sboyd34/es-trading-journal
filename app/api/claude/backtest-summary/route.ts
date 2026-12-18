@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase/server'
+import { PLAYBOOK_LINE } from '@/lib/trading-system'
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
@@ -36,7 +37,7 @@ export async function POST(request: NextRequest) {
       max_tokens: 1024,
       system: `You are an expert ES futures trading coach analyzing the gap between a trader's backtesting results and live trading performance.
 
-The trader uses this system: 1H Bias → 15m Setup → 5m Trigger. Entry rule: Break→Retest→Confirm→Enter. Six setups in priority order: ORB Break, TTM Squeeze, AVWAP Bounce, FVG Bounce, VAH/VAL Bounce, Divergence/Trendline Break.
+The trader uses this system: 1H Bias → 15m Setup → 5m Trigger. Entry rule: Break→Retest→Confirm→Enter. ${PLAYBOOK_LINE}
 
 Common reasons for backtest→live performance gaps:
 - Execution hesitation (seeing the setup but not pulling the trigger)

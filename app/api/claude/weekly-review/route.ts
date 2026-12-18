@@ -7,7 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { Trade, DailySession, ApexAccount } from '@/types'
-import { RISK_PLAN_POLICY, SESSION_TIME_POLICY } from '@/lib/trading-system'
+import { RISK_PLAN_POLICY, SESSION_TIME_POLICY, PLAYBOOK_LINE } from '@/lib/trading-system'
 import { accountDayFacts, accountDayFactLines } from '@/lib/account-day-rules'
 
 const anthropic = new Anthropic({
@@ -278,7 +278,7 @@ Core Model: 1H Bias → 15m Setup → 5m Trigger
 
 ${SESSION_TIME_POLICY}
 
-Setup Priority: (1) ORB Break (2) TTM Squeeze (3) AVWAP Bounce (4) FVG Bounce (5) Divergence/Trendline Break.
+${PLAYBOOK_LINE}
 
 Entry Rule: Break → Retest → Confirm → Enter. NEVER anticipate, blind-touch, chase, or enter on bubble/fire alone.
 
