@@ -4,7 +4,7 @@ import { useState, useMemo } from 'react'
 import { Trade } from '@/types'
 import { cn, formatCurrency } from '@/lib/utils'
 import { ShieldCheck, TrendingUp, TrendingDown, Minus } from 'lucide-react'
-import { SYSTEM_SETUPS, SYSTEM_LOCATIONS } from '@/lib/trading-system'
+import { SYSTEM_LOCATIONS, setupOptions, isRetiredSetup } from '@/lib/trading-system'
 import { classifyWindow } from '@/lib/trade-flags'
 
 export interface GateAnswers {
@@ -195,8 +195,8 @@ export default function FiveWordGateModal({ trade, trades = [], onComplete, onCa
           className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
         >
           <option value="">Select setup...</option>
-          {SYSTEM_SETUPS.map((s) => (
-            <option key={s} value={s}>{s}</option>
+          {setupOptions(trade?.trade_setup).map((s) => (
+            <option key={s} value={s}>{isRetiredSetup(s) ? `${s} (retired)` : s}</option>
           ))}
         </select>
       </div>

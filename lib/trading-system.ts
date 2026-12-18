@@ -1,20 +1,64 @@
 import { APEX_CONFIGS, ATR_PLAN, TRADING_PLAN, type PlanSize } from '@/lib/apex-config'
 
+// The playbook: three trigger setups. Everything else is confluence — it can
+// raise confidence in one of these three, but it is never a reason to trade
+// on its own. 'No Setup' stays so a trade can be tagged honestly.
 export const SYSTEM_SETUPS = [
-  'A+ Confluence',
   'ORB Break',
+  'Supply/Demand',
+  'ATR Strategy',
+  'No Setup',
+] as const
+
+// Confluence tags, stored in trades.tags. Pick any that lined up with the setup.
+export const CONFLUENCE_TAGS = [
+  'TTM Squeeze',
+  'Divergence/Trendline',
+  'AVWAP',
+  'FVG',
+  '21 EMA',
+  'VAH/VAL',
+  'IB',
+] as const
+
+// Setup names used before the playbook was trimmed to three (2026-12-18).
+// No longer offered as setups, but trades already tagged with them keep their
+// tag and still show up in history, reports and playbook stats.
+export const RETIRED_SETUPS = [
+  'A+ Confluence',
   'TTM Squeeze',
   'AVWAP Bounce',
   '21-EMA Bounce',
   'FVG Bounce',
   'VAH/VAL Bounce',
-  'Fresh Supply/Demand',
   'Divergence/Trendline Break',
   'FireLines Level',
-  'ATR Strategy',
   'Price Action',
-  'No Setup',
 ] as const
+
+// Old names that are the same setup as a current one.
+const SETUP_ALIASES: Record<string, string> = {
+  'Fresh Supply/Demand': 'Supply/Demand',
+}
+
+// Map a stored setup name to the name stats should group it under.
+export function canonicalSetup(name: string | null | undefined): string {
+  const n = (name ?? '').trim()
+  return SETUP_ALIASES[n] ?? n
+}
+
+export function isRetiredSetup(name: string | null | undefined): boolean {
+  return (RETIRED_SETUPS as readonly string[]).includes(canonicalSetup(name))
+}
+
+// Picklist options: the current setups, plus the trade's own tag when it is a
+// retired one, so editing an old trade never silently drops its tag.
+export function setupOptions(current?: string | null): string[] {
+  const opts: string[] = [...SYSTEM_SETUPS]
+  const c = (current ?? '').trim()
+  if (c && !opts.includes(c)) opts.push(c)
+  return opts
+}
 
 export const SYSTEM_LOCATIONS = [
   'ORH/ORL',
@@ -32,10 +76,9 @@ export const SYSTEM_CHECKLIST_ITEMS = [
   '5m trigger confirmed?',
   'Real location (not POC, mid-value, or chop)?',
   'Room to target?',
-  'Following setup priority order?',
+  'One of the 3 setups (ORB, Supply/Demand, ATR)?',
   'Calm mind, no P&L urgency?',
   'OR width adequate (at least 30% of prior day ATR)?',
-  'Squeeze at Tier 1 or Tier 2 location only?',
 ] as const
 
 // The one statement of how time of day is treated, shared by every AI prompt.
@@ -83,6 +126,9 @@ Tested findings — how much weight each brief input has EARNED (ES/SPY backtest
 Inputs NOT on this list are untested, not proven: say so rather than treating them as edge.
 `.trim()
 
+// One-line playbook summary for AI prompts that don't take the full system prompt.
+export const PLAYBOOK_LINE = 'Playbook (since 2026-12-18): three setups only. (1) ORB Break (2) Supply/Demand (zone at an approved location + 5m confirmation close) (3) ATR Strategy (pullback after a 5m candle > 2x ATR). TTM Squeeze, divergence/trendline, AVWAP, FVG, 21 EMA, VAH/VAL and IB are confluence, never setups on their own. Trades before 2026-12-18 may carry retired setup tags from the old playbook; judge them by it, not as off-system.'
+
 export const TRADING_SYSTEM_PROMPT = `
 TRADING SYSTEM RULES (evaluate ALL trades against these — be specific, not generic):
 
@@ -93,14 +139,13 @@ Core Model: 1H Bias → 15m Setup → 5m Trigger
 
 ${SESSION_TIME_POLICY}
 
-Setup Priority (trade in this order, do not skip):
-1. 15-minute ORB (Break → Retest → 5m confirmation → Enter; OR must be ≥30% of prior day ATR)
-2. TTM Squeeze fire/pullback continuation (Tier 1 locations default; Tier 2 requires extra confirmation candle)
-3. AVWAP Bounce (requires 1H bias + price respecting AVWAP + 5m confirmation + room to target)
-4. 21-EMA Bounce (trend pullback into the 21 EMA — the bias line itself; requires 1H bias + confluence + 5m confirmation off the EMA + room to target)
-5. FVG Bounce (location tool with confluence; must align with 1H bias + real trigger)
-6. VAH/VAL Bounce (volume-profile boundary; requires 1H bias + confluence + 5m trigger + room to POC or opposite VA — never trade the VAH/VAL alone)
-7. Divergence/Trendline Break (alert only, never standalone — must appear at meaningful level with 5m trigger)
+Playbook — THREE setups only (since 2026-12-18):
+1. 15-minute ORB Break (Break → Retest → 5m confirmation → Enter)
+2. Supply/Demand (a zone counts ONLY at an approved location — prior-day high/low, overnight high/low, or a value-area edge — and needs a 5m confirmation close; ATR stop, 1R/2R targets)
+3. ATR Strategy (a 5m candle bigger than 2x ATR → never chase it; enter the pullback 1 ATR off its extreme with 5m confirmation)
+
+Confluence (raises confidence in one of the three setups, NEVER a setup or a reason to trade on its own): TTM Squeeze, divergence/trendline break, AVWAP, FVG, 21 EMA, VAH/VAL, Initial Balance. Confluence tags live in the trade's tags.
+Trades logged before 2026-12-18 may carry retired setup tags (TTM Squeeze, AVWAP Bounce, 21-EMA Bounce, FVG Bounce, VAH/VAL Bounce, Divergence/Trendline Break, Fresh Supply/Demand, A+ Confluence, FireLines Level, Price Action). Those were valid setups under the old playbook — judge those trades by it, never call them off-system for the tag alone.
 
 Entry Rule (must follow ALL steps): Break → Retest → Confirm → Enter
 BANNED entries: anticipation, blind-touch, chasing, entering on bubble/fire alone
@@ -111,16 +156,16 @@ Banned Locations: POC, mid-value, overlapping candles, obvious chop, signals fir
 
 Hard Operating Rule — must confirm ALL FIVE before every trade:
 1. Bias — 1H direction clear and aligned?
-2. Setup — which of the 7 setups is this?
+2. Setup — which of the 3 setups is this (ORB Break, Supply/Demand, ATR Strategy)?
 3. Trigger — exact 5m signal?
 4. Location — approved location with room to target?
 5. Risk — stop and target defined?
 Cannot state all five = no trade. Period.
 
 Grade Rubric:
-A grade: 1H bias clear and aligned, correct setup from priority list, approved location with room, Break→Retest→Confirm→Enter sequence followed, emotionally flat
-B grade: One minor deviation — slightly early entry, Tier 2 location without extra confirmation candle, or small size adjustment
-C grade: ANY of these: POC/mid-value/chop entry, no bias or wrong direction vs bias, chased extended candle, entered on bubble/fire alone, FOMO or revenge state, blind-touch trade
+A grade: 1H bias clear and aligned, one of the 3 setups, approved location with room, Break→Retest→Confirm→Enter sequence followed, emotionally flat
+B grade: One minor deviation — slightly early entry, thin confluence, or small size adjustment
+C grade: ANY of these: POC/mid-value/chop entry, confluence alone traded as a setup, no bias or wrong direction vs bias, chased extended candle, entered on bubble/fire alone, FOMO or revenge state, blind-touch trade
 
 ${RISK_PLAN_POLICY}
 
@@ -133,52 +178,17 @@ ${RISK_PLAN_POLICY}
 export const PLAYBOOK_SETUPS = [
   {
     name: 'ORB Break',
-    description: '15-minute opening range breakout. The primary setup of the session.',
-    entry_criteria: '1. Build 08:30–08:45 opening range.\n2. Wait for break of ORH or ORL with momentum.\n3. Retest the broken level on pullback.\n4. 5m confirmation close beyond the retest.\n5. Enter with stop below retest low (long) or above retest high (short).\nOR must be at least 30% of prior day ATR. If breakout snaps back inside OR — stand down.',
-    exit_criteria: 'Target prior day high/low, VWAP extension, or measured move. Scale at 1R, trail remainder. Exit immediately if price reclaims the OR.',
+    description: '15-minute opening range breakout. Applies to session opens (NY 08:30, London 02:00, Tokyo 19:00, Shanghai 20:30 CT).',
+    entry_criteria: '1. Build the 15-minute opening range.\n2. Wait for a break of ORH or ORL with momentum.\n3. Retest the broken level on the pullback.\n4. 5m confirmation close beyond the retest.\n5. Stop = 1x 5m ATR, size from the risk budget.\nIf the breakout snaps back inside the OR, stand down.',
+    exit_criteria: 'ATR plan targets: 1R and 2R of the ATR stop, no runners. Exit immediately if price reclaims the OR.',
     tags: ['primary', 'opening-range', 'breakout'],
   },
   {
-    name: 'TTM Squeeze',
-    description: 'TTM Squeeze fire with pullback continuation. Tier 1 locations by default.',
-    entry_criteria: '1. Wait for squeeze FIRE (dot changes color — red to green or green to red).\n2. Do NOT enter on the fire alone — wait for pullback.\n3. Pullback to a meaningful level (VWAP, prior swing, supply/demand).\n4. 5m confirmation close in direction of squeeze.\n5. Tier 1 locations only by default. Tier 2 requires an extra confirmation candle.\nNEVER enter at POC, chop, or when there is no room to target.',
-    exit_criteria: 'Target the next major level. Scale at 1R. Trail with 5m structure. Exit if price returns to squeeze fire candle low/high.',
-    tags: ['squeeze', 'momentum', 'continuation'],
-  },
-  {
-    name: 'AVWAP Bounce',
-    description: 'AVWAP is a decision area, not an automatic entry. Requires full confluence.',
-    entry_criteria: '1. 1H bias must be clear and aligned with the trade direction.\n2. Price approaches AVWAP with momentum slowing.\n3. 5m confirmation: hold candle, rejection wick, or reclaim-loss signal.\n4. Must have confluence (VWAP, prior swing, VAH/VAL, etc.).\n5. Must have clear room to target — do not trade into nearby major resistance.',
-    exit_criteria: 'Target next AVWAP, VAH/VAL, or prior swing. Scale at 1R. Exit if 5m closes decisively through AVWAP.',
-    tags: ['vwap', 'bounce', 'confluence'],
-  },
-  {
-    name: '21-EMA Bounce',
-    description: 'Trend pullback into the 21 EMA — the same line that sets the 1H bias. The most bias-aligned continuation entry in the system, and never a standalone signal.',
-    entry_criteria: '1. 1H bias clear — price above a rising 21 EMA for longs, below a falling one for shorts.\n2. Pullback into the 21 EMA on the 15m (touch or slight wick through — not a close beyond).\n3. 5m confirmation off the EMA: rejection wick, hold candle, or reclaim close.\n4. Confluence required (VWAP/AVWAP, prior swing, FireLines level, VAH/VAL) — never the EMA alone.\n5. Room to target: prior swing extreme in the trade direction.\nIf the 15m closes decisively beyond the EMA the setup is dead — that is a bias change, not a bounce. If the EMA is flat, there is no trend to pull back into: no trade.',
-    exit_criteria: 'Target the prior swing extreme in the trade direction, or the next major level (FireLines, VAH/VAL, PDH/PDL). Scale at 1R, trail the runner with 5m structure. Exit if a 5m closes back through the EMA against the trade.',
-    tags: ['ema', 'bounce', 'trend-continuation'],
-  },
-  {
-    name: 'FVG Bounce',
-    description: 'Fair Value Gap as a location tool with confluence. Not a standalone entry.',
-    entry_criteria: '1. Identify a clear FVG (3-candle pattern, visible gap in price).\n2. Must align with 1H bias direction.\n3. Wait for price to fill the FVG and show rejection.\n4. Real 5m trigger required — hold candle or rejection close.\n5. Must have additional confluence (VWAP, AVWAP, swing level) and room to target.',
-    exit_criteria: 'Target prior swing high/low or the next key structure. Exit if price fills the entire FVG and continues through.',
-    tags: ['fvg', 'gap', 'location'],
-  },
-  {
-    name: 'VAH/VAL Bounce',
-    description: 'Value Area High/Low rejection or reclaim. Volume-profile-derived support/resistance — never traded alone.',
-    entry_criteria: '1. 1H bias must be clear and aligned with the trade direction.\n2. Identify prior session VAH or VAL — current price approaches from inside (boundary holds) or from outside (rejection back into value).\n3. 5m confirmation: rejection wick, hold candle, or reclaim of the level.\n4. Must have confluence (AVWAP, FireLines, prior swing, etc.) — never the VAH/VAL alone.\n5. Clear room to target — at minimum POC or the opposite VA boundary in the trade direction.',
-    exit_criteria: 'Target POC (mean reversion), opposite VA boundary, or prior swing. Scale at 1R. Exit if 5m closes decisively through the VAH/VAL level.',
-    tags: ['value-area', 'bounce', 'volume-profile'],
-  },
-  {
-    name: 'Divergence/Trendline Break',
-    description: 'Alert-only setup. Never standalone. Must appear at a meaningful level with full confirmation.',
-    entry_criteria: '1. Identify divergence (price makes new high/low, indicator does not) OR trendline break.\n2. This is an ALERT only — do not enter on divergence alone.\n3. Must appear at a meaningful structure level (swing high/low, VAH/VAL, VWAP).\n4. Wait for structure confirmation: break of key swing, reclaim of level.\n5. Real 5m trigger required before entry.\nIf divergence appears in chop or mid-range — ignore completely.',
-    exit_criteria: 'Target prior structure high/low. Scale at 1R. Exit immediately if divergence resolves without structural confirmation.',
-    tags: ['divergence', 'trendline', 'reversal'],
+    name: 'Supply/Demand',
+    description: 'Reaction at a supply or demand zone. A zone only counts when it sits at an approved location — never a zone on its own.',
+    entry_criteria: '1. The zone sits at an approved location: prior-day high/low, overnight high/low, or a value-area edge. Anywhere else, no trade.\n2. Price reaches the zone.\n3. 5m confirmation close away from the zone (rejection for supply, hold for demand).\n4. Room to 2R before the next major level.\n5. Stop = 1x 5m ATR beyond the zone, size from the risk budget.\nNever at POC or mid-value. Confluence (Squeeze, divergence, AVWAP, FVG) can support it but never replaces the location.',
+    exit_criteria: 'ATR plan targets: 1R and 2R of the ATR stop, no runners. Exit if a 5m closes through the zone.',
+    tags: ['supply-demand', 'location', 'reaction'],
   },
   {
     name: 'ATR Strategy',

@@ -4,7 +4,7 @@ import { useState, useMemo } from 'react'
 import { BacktestTrade } from '@/types'
 import { cn, getMoodEmoji } from '@/lib/utils'
 import { GateAnswers } from '@/components/journal/FiveWordGateModal'
-import { SYSTEM_SETUPS } from '@/lib/trading-system'
+import { setupOptions, isRetiredSetup } from '@/lib/trading-system'
 import toast from 'react-hot-toast'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { POINT_VALUES } from '@/lib/instruments'
@@ -302,7 +302,7 @@ export default function BacktestTradeForm({ date, sessionId, gateAnswers, editin
         <select value={setupTag} onChange={(e) => setSetupTag(e.target.value)}
           className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
           <option value="">Select setup...</option>
-          {SYSTEM_SETUPS.map((s) => <option key={s} value={s}>{s}</option>)}
+          {setupOptions(editingTrade?.setup_tag).map((s) => <option key={s} value={s}>{isRetiredSetup(s) ? `${s} (retired)` : s}</option>)}
         </select>
       </div>
 

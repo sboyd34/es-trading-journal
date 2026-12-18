@@ -27,7 +27,7 @@ types/            TS types (index.ts is the main one)
 
 ## Trading system
 
-The journal scaffolds a 5-setup system grounded in:
+The journal scaffolds a 3-setup playbook (ORB Break, Supply/Demand, ATR Strategy; everything else is a confluence tag — see `SYSTEM_SETUPS`, `CONFLUENCE_TAGS`, `RETIRED_SETUPS` in `lib/trading-system.ts`) grounded in:
 
 - **1H bias** (above/below 21 EMA) → **15m structure** → **5m execution**
 - **Time windows**: Opening Drive · Discovery · Midday Drift · Lunch Lull · Closing Drive (all CT)

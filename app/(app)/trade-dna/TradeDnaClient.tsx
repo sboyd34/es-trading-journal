@@ -50,6 +50,8 @@ function matchSetup(trade: Trade): string {
   if (raw.includes('fvg') || raw.includes('fair value')) return 'FVG Bounce'
   if (raw.includes('vah') || raw.includes('val ') || raw.includes('value area')) return 'VAH/VAL Bounce'
   if (raw.includes('divergence') || raw.includes('trendline')) return 'Divergence/TB'
+  if (raw.includes('supply') || raw.includes('demand')) return 'Supply/Demand'
+  if (raw.includes('atr')) return 'ATR Strategy'
   return 'Other'
 }
 

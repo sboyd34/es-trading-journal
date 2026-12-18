@@ -6,7 +6,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@/lib/supabase/server'
 import { Trade, PlaybookSetup } from '@/types'
 import { classifyWindow, ctTimeLabel, WINDOW_LABEL } from '@/lib/trade-flags'
-import { SESSION_TIME_POLICY } from '@/lib/trading-system'
+import { SESSION_TIME_POLICY, PLAYBOOK_LINE } from '@/lib/trading-system'
 
 const anthropic = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY!,
@@ -115,7 +115,7 @@ Core Model: 1H Bias → 15m Setup → 5m Trigger
 
 ${SESSION_TIME_POLICY}
 
-Setup Priority: (1) ORB Break (2) TTM Squeeze (3) AVWAP Bounce (4) FVG Bounce (5) Divergence/Trendline Break (alert only).
+${PLAYBOOK_LINE}
 
 Entry Rule: Break → Retest → Confirm → Enter. NEVER anticipate, blind-touch, chase, or enter on fire alone.
 
