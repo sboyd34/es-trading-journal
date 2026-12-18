@@ -42,7 +42,11 @@ export default function BacktestTradeForm({ date, sessionId, gateAnswers, editin
   const [setupTag, setSetupTag] = useState(editingTrade?.setup_tag ?? gateAnswers.setup)
   const [notes, setNotes] = useState(editingTrade?.notes ?? '')
   const [reflection, setReflection] = useState(editingTrade?.reflection ?? '')
-  const [tags, setTags] = useState(editingTrade?.tags?.join(', ') ?? '')
+  const [tags, setTags] = useState(() => {
+    const existing = editingTrade?.tags ?? []
+    const fromGate = (gateAnswers.confluence ?? []).filter((c) => !existing.includes(c))
+    return [...existing, ...fromGate].join(', ')
+  })
   const [saving, setSaving] = useState(false)
 
   const pnl = useMemo(() => {
