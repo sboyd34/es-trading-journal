@@ -119,7 +119,7 @@ export default function DashboardClient({ trades, todayTrades, riskRules, accoun
   return (
     <div className="space-y-6">
       <p className="text-center text-sm italic text-gray-500 tracking-wide">
-        I am disciplined. I am objective. I am patient. I am profitable.
+        Slow Is Steady; Steady Is Fast
       </p>
       <SessionCloseNotifier />
 
