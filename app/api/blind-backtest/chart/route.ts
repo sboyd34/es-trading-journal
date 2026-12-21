@@ -19,6 +19,25 @@ export interface ChartResponse {
   cutoffTimeCT: string   // e.g. "10:15"
   historicalDate: string // revealed after submission
   ticker: string
+  // 5m ATR(14) at the cutoff close, in SPY points; null while warming up.
+  atr5: number | null
+}
+
+// The ATR plan's 5m ATR (Wilder 14), the way ES_ATR_Levels builds it: every
+// 5m bar of the day counts, pre-market included, and the first 14 true ranges
+// are a running mean. Uses only bars up to and including the cutoff, so the
+// future never leaks into the number shown before the trade.
+const ATR_LEN = 14
+function atrAt(bars: Candle[], uptoT: number): number | null {
+  let atr = 0
+  let n = 0
+  for (let i = 1; i < bars.length && bars[i].t <= uptoT; i++) {
+    const b = bars[i], pc = bars[i - 1].c
+    const tr = Math.max(b.h, pc) - Math.min(b.l, pc)
+    n++
+    atr += (tr - atr) / Math.min(n, ATR_LEN)
+  }
+  return n >= ATR_LEN ? atr : null
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────
@@ -192,6 +211,7 @@ export async function GET(request: NextRequest) {
       cutoffTimeCT,
       historicalDate,
       ticker,
+      atr5: atrAt(candles, finalCutoffCandle.t),
     }
 
     return NextResponse.json(response)

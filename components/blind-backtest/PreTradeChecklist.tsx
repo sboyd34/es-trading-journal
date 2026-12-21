@@ -3,8 +3,10 @@
 import { useMemo } from 'react'
 import { cn } from '@/lib/utils'
 import { Check, Lock } from 'lucide-react'
+import { SYSTEM_SETUPS } from '@/lib/trading-system'
 
-const SETUPS = ['ORB', 'TTM Squeeze', 'AVWAP', 'FVG', 'Divergence'] as const
+// The playbook's setups, same list as the charting form (BlindBacktestClient).
+const SETUPS = SYSTEM_SETUPS.filter((s) => s !== 'No Setup')
 
 export interface ChecklistValues {
   bias: string

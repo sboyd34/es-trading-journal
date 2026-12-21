@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic'
 import toast from 'react-hot-toast'
 import { cn, formatCurrency } from '@/lib/utils'
 import { createClient } from '@/lib/supabase/client'
+import { SYSTEM_SETUPS } from '@/lib/trading-system'
 import { BlindBacktestSession, BlindBacktestTrade } from '@/types'
 import {
   Settings, Play, ChevronRight, Trophy, TrendingUp, TrendingDown,
@@ -42,6 +43,7 @@ interface ChartData {
   cutoffTimeCT: string
   historicalDate: string
   ticker: string
+  atr5: number | null // 5m ATR(14) at the cutoff, SPY points; null while warming up
 }
 
 interface TradeForm {
@@ -62,6 +64,7 @@ interface OutcomeData {
   exitPrice: number
   grossPnl: number
   rMultiple: number
+  filled: boolean // false = the entry price never traded: 0R scratch
   mfe: number  // max favorable excursion, in price points (>= 0)
   mae: number  // max adverse excursion, in price points (>= 0)
 }
@@ -108,7 +111,48 @@ const EMPTY_FORM: TradeForm = {
   entryPrice: '', stopPrice: '', targetPrice: '', direction: '', confidence: '',
 }
 
-const SETUPS = ['ORB', 'TTM Squeeze', 'AVWAP', 'FVG', 'Divergence']
+// The playbook (lib/trading-system.ts), so a playbook change reaches the replay
+// too. 'No Setup' is for tagging live trades honestly; a practice rep needs one.
+const SETUPS = SYSTEM_SETUPS.filter((s) => s !== 'No Setup')
+
+// The chart is SPY (Polygon covers it; ES futures it doesn't), so prices are
+// SPY points. ES trades at roughly 10x SPY, so dollars are shown ES-equivalent:
+// SPY points x 10 x the contract's $/pt. An approximation (the ratio drifts
+// around 10.0-10.2); R is exact and is what the stats rely on.
+const SPY_TO_ES = 10
+const dollarsPerSpyPoint = (contractType: string) => (contractType === 'MES' ? 5 : 50) * SPY_TO_ES
+
+// Entry within 2 cents of the cutoff close is a market order, filled at the
+// cutoff. Any other entry is a resting order: below the close it fills when a
+// later bar trades down to it, above when a bar trades up to it. The fill price
+// is always the entry itself (no credit for gapping through it).
+const MARKET_TOLERANCE = 0.02
+function findFillIndex(candles: Candle[], cutoffIdx: number, entry: number): number | null {
+  const close = candles[cutoffIdx].c
+  if (Math.abs(entry - close) <= MARKET_TOLERANCE) return cutoffIdx
+  for (let i = cutoffIdx + 1; i < candles.length; i++) {
+    if (entry < close ? candles[i].l <= entry : candles[i].h >= entry) return i
+  }
+  return null
+}
+
+const stopHitOn = (c: Candle, stop: number, dir: string) => (dir === 'long' ? c.l <= stop : c.h >= stop)
+const targetHitOn = (c: Candle, target: number, dir: string) => (dir === 'long' ? c.h >= target : c.l <= target)
+
+// The bar the trade resolves on: stop or target hit, else the last bar. A
+// market fill starts on the bar after the cutoff. On a resting order's fill bar
+// only the stop counts: which came first inside that bar is unknown, so assume
+// the worse. A stop and target on the same bar is a loss (stop checked first).
+function findResolveIndex(candles: Candle[], fillIdx: number | null, cutoffIdx: number,
+  stop: number, target: number, dir: string): number {
+  const last = candles.length - 1
+  if (fillIdx === null) return last
+  for (let i = fillIdx === cutoffIdx ? fillIdx + 1 : fillIdx; i <= last; i++) {
+    if (stopHitOn(candles[i], stop, dir)) return i
+    if (i > fillIdx && targetHitOn(candles[i], target, dir)) return i
+  }
+  return last
+}
 const TIME_WINDOWS = ['All', 'Pre-market', '8:30 open', '9:30', '10:00-11:00', '11:00-13:00', '13:00-14:30', '14:30-15:00', '15:00 close']
 const MOODS = ['Calm', 'Focused', 'Hesitant', 'Impulsive', 'Anxious', 'Confident']
 
@@ -127,51 +171,36 @@ function saveSettings(s: LocalSettings) {
 }
 
 function calculateOutcome(
-  afterCutoff: Candle[],
+  candles: Candle[],
+  fillIdx: number | null,
+  cutoffIdx: number,
+  endIdx: number,
   entry: number,
   stop: number,
   target: number,
   dir: string,
   contractType: string,
 ): OutcomeData {
-  const pv = contractType === 'MES' ? 5 : 50
+  if (fillIdx === null || fillIdx > endIdx) {
+    return { outcome: 'SCRATCH', exitPrice: entry, grossPnl: 0, rMultiple: 0, mfe: 0, mae: 0, filled: false }
+  }
+  const pv = dollarsPerSpyPoint(contractType)
+  const sign = dir === 'long' ? 1 : -1
+  const riskPts = Math.abs(entry - stop)
+  const result = (outcome: OutcomeData['outcome'], exitPrice: number, mfe: number, mae: number): OutcomeData => {
+    const pts = sign * (exitPrice - entry)
+    return { outcome, exitPrice, grossPnl: pts * pv, rMultiple: riskPts > 0 ? pts / riskPts : 0, mfe, mae, filled: true }
+  }
   let mfe = 0
   let mae = 0
-
-  for (const c of afterCutoff) {
-    if (dir === 'long') {
-      mfe = Math.max(mfe, c.h - entry)
-      mae = Math.max(mae, entry - c.l)
-      if (c.l <= stop) {
-        const pnl = (stop - entry) * pv
-        const risk = Math.abs(entry - stop) * pv
-        return { outcome: 'LOSS', exitPrice: stop, grossPnl: pnl, rMultiple: risk > 0 ? pnl / risk : -1, mfe, mae }
-      }
-      if (c.h >= target) {
-        const pnl = (target - entry) * pv
-        const risk = Math.abs(entry - stop) * pv
-        return { outcome: 'WIN', exitPrice: target, grossPnl: pnl, rMultiple: risk > 0 ? pnl / risk : 1, mfe, mae }
-      }
-    } else {
-      mfe = Math.max(mfe, entry - c.l)
-      mae = Math.max(mae, c.h - entry)
-      if (c.h >= stop) {
-        const pnl = (entry - stop) * pv
-        const risk = Math.abs(stop - entry) * pv
-        return { outcome: 'LOSS', exitPrice: stop, grossPnl: pnl, rMultiple: risk > 0 ? pnl / risk : -1, mfe, mae }
-      }
-      if (c.l <= target) {
-        const pnl = (entry - target) * pv
-        const risk = Math.abs(stop - entry) * pv
-        return { outcome: 'WIN', exitPrice: target, grossPnl: pnl, rMultiple: risk > 0 ? pnl / risk : 1, mfe, mae }
-      }
-    }
+  for (let i = fillIdx === cutoffIdx ? fillIdx + 1 : fillIdx; i <= endIdx; i++) {
+    const c = candles[i]
+    mfe = Math.max(mfe, dir === 'long' ? c.h - entry : entry - c.l)
+    mae = Math.max(mae, dir === 'long' ? entry - c.l : c.h - entry)
+    if (stopHitOn(c, stop, dir)) return result('LOSS', stop, mfe, mae)
+    if (i > fillIdx && targetHitOn(c, target, dir)) return result('WIN', target, mfe, mae)
   }
-
-  const lastClose = afterCutoff[afterCutoff.length - 1]?.c ?? entry
-  const pnl = dir === 'long' ? (lastClose - entry) * pv : (entry - lastClose) * pv
-  const risk = Math.abs(entry - stop) * pv
-  return { outcome: 'SCRATCH', exitPrice: lastClose, grossPnl: pnl, rMultiple: risk > 0 ? pnl / risk : 0, mfe, mae }
+  return result('SCRATCH', candles[endIdx]?.c ?? entry, mfe, mae)
 }
 
 function gradeColor(g: string | null) {
@@ -225,6 +254,7 @@ export default function BlindBacktestClient() {
   // Grading phase
   const [aiGrade, setAiGrade] = useState<AiGradeResult | null>(null)
   const [aiGrading, setAiGrading] = useState(false)
+  const [aiGradeFailed, setAiGradeFailed] = useState(false)
   const [selfGrade, setSelfGrade] = useState<'A' | 'B' | 'C' | ''>('')
   const [gradeMood, setGradeMood] = useState('')
   const [gradeNotes, setGradeNotes] = useState('')
@@ -242,6 +272,8 @@ export default function BlindBacktestClient() {
   // Playback phase
   const [replayIndex, setReplayIndex] = useState(0)
   const [entryBarIndex, setEntryBarIndex] = useState(0)
+  const [fillIdx, setFillIdx] = useState<number | null>(null)
+  const [resolveIdx, setResolveIdx] = useState(0)
   const [playbackPlaying, setPlaybackPlaying] = useState(false)
   const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(1)
 
@@ -360,6 +392,47 @@ export default function BlindBacktestClient() {
     return Object.values(form).every((v) => v.trim() !== '')
   }, [form])
 
+  // ATR plan check (lib/apex-config.ts ATR_PLAN): stop 1x the 5m ATR, target
+  // 2R. Same tolerance as the CLI gatekeeper (stop within 10% of the ATR).
+  // Shown, not enforced — a rep off the plan is still worth recording.
+  const atrPlanNotes = useMemo(() => {
+    const atr = chartData?.atr5
+    const entry = parseFloat(form.entryPrice), stop = parseFloat(form.stopPrice), target = parseFloat(form.targetPrice)
+    const dir = form.direction
+    if (!dir || [entry, stop, target].some((v) => !Number.isFinite(v))) return []
+    const notes: string[] = []
+    const sign = dir === 'long' ? 1 : -1
+    if (sign * (entry - stop) <= 0 || sign * (target - entry) <= 0) notes.push('Stop or target is on the wrong side of the entry.')
+    const risk = Math.abs(entry - stop)
+    if (atr && risk > 0) {
+      const k = risk / atr
+      if (k < 0.9 || k > 1.1) notes.push(`Off plan: stop is ${k.toFixed(2)}x the 5m ATR (plan: 1x).`)
+    }
+    if (risk > 0) {
+      const rr = Math.abs(target - entry) / risk
+      if (rr < 1.95 || rr > 2.05) notes.push(`Off plan: target is ${rr.toFixed(2)}R (plan: 2R).`)
+    }
+    if (chartData) {
+      const close = chartData.blindCandles[chartData.blindCandles.length - 1].c
+      if (Math.abs(entry - close) > MARKET_TOLERANCE)
+        notes.push(`Entry is ${Math.abs(entry - close).toFixed(2)} ${entry < close ? 'below' : 'above'} the last close (${close.toFixed(2)}): a resting order that fills only if price trades there.`)
+    }
+    return notes
+  }, [chartData, form.entryPrice, form.stopPrice, form.targetPrice, form.direction])
+
+  // Fill stop and target from the entry: 1x the 5m ATR rounded up to the cent, 2R.
+  const fillAtrBracket = useCallback(() => {
+    const atr = chartData?.atr5
+    const entry = parseFloat(form.entryPrice)
+    if (!atr || !Number.isFinite(entry) || (form.direction !== 'long' && form.direction !== 'short')) {
+      toast.error('Set the entry price and direction first')
+      return
+    }
+    const risk = Math.ceil(atr * 100 - 1e-9) / 100
+    const sign = form.direction === 'long' ? 1 : -1
+    setForm((f) => ({ ...f, stopPrice: (entry - sign * risk).toFixed(2), targetPrice: (entry + sign * 2 * risk).toFixed(2) }))
+  }, [chartData, form.entryPrice, form.direction])
+
   // Charting → checklist (lock in plan candidate, surface explicit pillar gate)
   const goToChecklist = useCallback(() => {
     if (!formValid) return
@@ -381,26 +454,36 @@ export default function BlindBacktestClient() {
   const handleStartPlayback = useCallback(() => {
     if (!chartData) return
     const startIdx = chartData.cutoffIndex
+    const fill = findFillIndex(chartData.fullCandles, startIdx, parseFloat(checklist.entryPrice))
+    setFillIdx(fill)
+    setResolveIdx(findResolveIndex(chartData.fullCandles, fill, startIdx,
+      parseFloat(checklist.stopPrice), parseFloat(checklist.targetPrice), checklist.direction))
     setEntryBarIndex(startIdx)
     setReplayIndex(startIdx)
     setPlaybackPlaying(true)
     setPhase('playback')
-  }, [chartData])
+  }, [chartData, checklist])
 
-  // Playback → reveal: compute outcome, fetch AI grade, transition
+  // Playback → reveal: compute outcome, transition (AI grade is on request)
   const resolveAndReveal = useCallback((finalBarIndex: number) => {
     if (!chartData) return
     setPlaybackPlaying(false)
-    const afterEntry = chartData.fullCandles.slice(entryBarIndex + 1, finalBarIndex + 1)
     const entry  = parseFloat(checklist.entryPrice)
     const stop   = parseFloat(checklist.stopPrice)
     const target = parseFloat(checklist.targetPrice)
-    const result = calculateOutcome(afterEntry, entry, stop, target, checklist.direction, config.contractType)
+    const result = calculateOutcome(chartData.fullCandles, fillIdx, entryBarIndex, finalBarIndex,
+      entry, stop, target, checklist.direction, config.contractType)
     setOutcome(result)
     setPhase('reveal')
 
-    // Fetch AI grade in background using locked-in checklist values
+  }, [chartData, entryBarIndex, fillIdx, checklist, config.contractType])
+
+  // AI grade on request only: each call is a paid Claude API request, so a
+  // session of reps no longer bills one per trade whether or not it's read.
+  const requestAiGrade = useCallback(() => {
+    if (!outcome || aiGrading) return
     setAiGrading(true)
+    setAiGradeFailed(false)
     fetch('/api/claude/blind-grade', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -410,55 +493,45 @@ export default function BlindBacktestClient() {
         trade_trigger: checklist.trigger,
         trade_location: checklist.location,
         trade_risk: form.risk,
-        entry_price: entry,
-        stop_price: stop,
-        target_price: target,
+        entry_price: parseFloat(checklist.entryPrice),
+        stop_price: parseFloat(checklist.stopPrice),
+        target_price: parseFloat(checklist.targetPrice),
         direction: checklist.direction,
         confidence: parseInt(checklist.confidence),
-        outcome: result.outcome,
+        outcome: outcome.outcome,
       }),
     })
       .then((r) => r.json())
       .then((d) => {
         if (d.grade) setAiGrade({ grade: d.grade, well: d.well, improve: d.improve })
+        else setAiGradeFailed(true)
       })
+      .catch(() => setAiGradeFailed(true))
       .finally(() => setAiGrading(false))
-  }, [chartData, entryBarIndex, checklist, form.risk, config.contractType])
+  }, [outcome, aiGrading, checklist, form.risk])
 
-  // Bail mid-playback — outcome is SCRATCH at current bar's close
+  // Bail mid-playback — a filled trade is a SCRATCH at the current bar's close;
+  // bailing before the entry fills is a 0R no-fill.
   const handleBail = useCallback(() => {
     if (!chartData) return
     setPlaybackPlaying(false)
-    const c = chartData.fullCandles[replayIndex]
-    const entry = parseFloat(checklist.entryPrice)
-    const stop  = parseFloat(checklist.stopPrice)
-    const pv = config.contractType === 'MES' ? 5 : 50
-    const pnl  = checklist.direction === 'long' ? (c.c - entry) * pv : (entry - c.c) * pv
-    const risk = Math.abs(entry - stop) * pv
-    setOutcome({
-      outcome: 'SCRATCH', exitPrice: c.c, grossPnl: pnl, rMultiple: risk > 0 ? pnl / risk : 0,
-      mfe: 0, mae: 0,
-    })
+    setOutcome(calculateOutcome(chartData.fullCandles, fillIdx, entryBarIndex, replayIndex,
+      parseFloat(checklist.entryPrice), parseFloat(checklist.stopPrice), parseFloat(checklist.targetPrice),
+      checklist.direction, config.contractType))
     setPhase('reveal')
-  }, [chartData, replayIndex, checklist, config.contractType])
+  }, [chartData, fillIdx, entryBarIndex, replayIndex, checklist, config.contractType])
 
   // Manual step — advance exactly one bar; auto-resolve if it triggers stop/target/end
   const handleStep = useCallback(() => {
     if (!chartData) return
     setReplayIndex((prev) => {
       const next = Math.min(prev + 1, chartData.fullCandles.length - 1)
-      const stop   = parseFloat(checklist.stopPrice)
-      const target = parseFloat(checklist.targetPrice)
-      const c = chartData.fullCandles[next]
-      const dir = checklist.direction
-      const stopHit = dir === 'long' ? c.l <= stop : c.h >= stop
-      const targetHit = dir === 'long' ? c.h >= target : c.l <= target
-      if (stopHit || targetHit || next === chartData.fullCandles.length - 1) {
+      if (next >= resolveIdx) {
         window.setTimeout(() => resolveAndReveal(next), 0)
       }
       return next
     })
-  }, [chartData, checklist, resolveAndReveal])
+  }, [chartData, resolveIdx, resolveAndReveal])
 
   // Playback loop — advances replayIndex while playing, halts on stop/target/end
   useEffect(() => {
@@ -472,13 +545,7 @@ export default function BlindBacktestClient() {
           window.setTimeout(() => resolveAndReveal(chartData.fullCandles.length - 1), 0)
           return chartData.fullCandles.length - 1
         }
-        const stop   = parseFloat(checklist.stopPrice)
-        const target = parseFloat(checklist.targetPrice)
-        const c = chartData.fullCandles[next]
-        const dir = checklist.direction
-        const stopHit = dir === 'long' ? c.l <= stop : c.h >= stop
-        const targetHit = dir === 'long' ? c.h >= target : c.l <= target
-        if (stopHit || targetHit) {
+        if (next >= resolveIdx) {
           window.setTimeout(() => resolveAndReveal(next), 0)
         }
         return next
@@ -487,7 +554,7 @@ export default function BlindBacktestClient() {
 
     return () => window.clearInterval(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, playbackPlaying, playbackSpeed, chartData])
+  }, [phase, playbackPlaying, playbackSpeed, chartData, resolveIdx])
 
   // ── Save trade + advance (grading → charting or complete) ─────────────────
 
@@ -565,6 +632,7 @@ export default function BlindBacktestClient() {
     setForm(EMPTY_FORM)
     setOutcome(null)
     setAiGrade(null)
+    setAiGradeFailed(false)
     setAiGrading(false)
     setSelfGrade('')
     setGradeMood('')
@@ -1160,7 +1228,7 @@ export default function BlindBacktestClient() {
                   <div key={key}>
                     <label className="block text-xs font-medium text-gray-400 mb-1">{label}</label>
                     <input
-                      type="number" step="0.25"
+                      type="number" step="0.01"
                       value={form[key as keyof TradeForm]}
                       onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
                       placeholder="0.00"
@@ -1168,6 +1236,26 @@ export default function BlindBacktestClient() {
                     />
                   </div>
                 ))}
+              </div>
+
+              {/* ATR plan bracket */}
+              <div className="rounded-lg bg-gray-800/60 border border-gray-700/60 px-3 py-2 text-xs space-y-1">
+                {chartData?.atr5 != null ? (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="text-gray-300">
+                      5m ATR <span className="font-mono font-semibold text-white">{chartData.atr5.toFixed(2)}</span> SPY pts
+                      <span className="text-gray-500"> (≈ {(chartData.atr5 * SPY_TO_ES).toFixed(1)} ES pts)</span>
+                      <span className="text-gray-500"> · plan: stop 1 ATR, target 2R</span>
+                    </span>
+                    <button onClick={fillAtrBracket}
+                      className="px-2 py-1 rounded bg-blue-600/80 hover:bg-blue-600 text-white font-semibold">
+                      Fill ATR bracket
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-gray-400">5m ATR still warming up at this cutoff — no plan bracket yet.</p>
+                )}
+                {atrPlanNotes.map((n) => <p key={n} className="text-amber-400">{n}</p>)}
               </div>
 
               {/* Direction + Confidence */}
@@ -1318,9 +1406,13 @@ export default function BlindBacktestClient() {
               outcome.outcome === 'LOSS' ? 'text-red-400' : 'text-gray-300')}>
               {outcome.outcome}
             </p>
+            {!outcome.filled && (
+              <p className="text-sm text-amber-400">Entry {parseFloat(checklist.entryPrice).toFixed(2)} never traded — no fill, counted as a 0R scratch.</p>
+            )}
             <div className="flex flex-wrap gap-x-6 gap-y-1 mt-1">
               <span className="text-sm text-gray-400">
-                P&L: <span className={cn('font-bold', outcome.grossPnl >= 0 ? 'text-emerald-400' : 'text-red-400')}>{formatCurrency(outcome.grossPnl)}</span>
+                P&L ≈ <span className={cn('font-bold', outcome.grossPnl >= 0 ? 'text-emerald-400' : 'text-red-400')}>{formatCurrency(outcome.grossPnl)}</span>
+                <span className="text-xs text-gray-500"> (1 {config.contractType}, ES-equivalent of SPY ×{SPY_TO_ES})</span>
               </span>
               <span className="text-sm text-gray-400">
                 R: <span className={cn('font-bold', outcome.rMultiple >= 0 ? 'text-emerald-400' : 'text-red-400')}>
@@ -1423,7 +1515,18 @@ export default function BlindBacktestClient() {
               </div>
             </div>
           ) : (
-            <p className="text-sm text-gray-500">Grade unavailable</p>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={requestAiGrade}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-600/20 text-blue-300 border border-blue-500/30 hover:bg-blue-600/30"
+              >
+                {aiGradeFailed ? 'Retry AI grade' : 'Get AI grade'}
+              </button>
+              <span className="text-xs text-gray-500">
+                {aiGradeFailed ? 'Grade unavailable.' : 'One paid Claude API call.'}
+              </span>
+            </div>
           )}
         </div>
 

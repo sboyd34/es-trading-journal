@@ -3,6 +3,7 @@
 import { useMemo } from 'react'
 import { BlindBacktestTrade } from '@/types'
 import { cn } from '@/lib/utils'
+import { SYSTEM_SETUPS } from '@/lib/trading-system'
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   BarChart, Bar, ReferenceLine, Cell,
@@ -16,7 +17,8 @@ interface Props {
 interface SetupRow { setup: string; count: number; wins: number; losses: number; scratches: number; winRate: number; avgR: number | null; totalR: number }
 interface CalibRow { confidence: number; count: number; wins: number; winRate: number }
 
-const SETUP_ORDER = ['ORB', 'TTM Squeeze', 'AVWAP', 'FVG', 'Divergence']
+// Playbook setups first, in playbook order; older reps' retired setups follow by count.
+const SETUP_ORDER: string[] = [...SYSTEM_SETUPS]
 
 function rColor(r: number | null) {
   if (r == null) return 'text-gray-500'
