@@ -98,7 +98,7 @@ function windowRange(filter: string): { start: number; end: number } {
 }
 
 async function fetchPolygonCandles(ticker: string, date: string, apiKey: string): Promise<Candle[] | null> {
-  const url = `https://api.polygon.io/v2/aggs/ticker/${encodeURIComponent(ticker)}/range/5/minute/${date}/${date}?apiKey=${apiKey}&adjusted=true&sort=asc&limit=5000`
+  const url = `https://api.polygon.io/v2/aggs/ticker/${encodeURIComponent(ticker)}/range/5/minute/${encodeURIComponent(date)}/${encodeURIComponent(date)}?apiKey=${apiKey}&adjusted=true&sort=asc&limit=5000`
   const res = await fetch(url, { cache: 'no-store' })
   if (!res.ok) return null
   const data = await res.json()
@@ -128,6 +128,24 @@ export async function GET(request: NextRequest) {
     const timeFilter = sp.get('timeWindowFilter') ?? 'All'
     const replayDate = sp.get('date')        // YYYY-MM-DD — when set, fetch this specific day
     const replayCutoff = sp.get('cutoff')    // HH:MM CT — when set with date, cut off exactly here
+
+    // Reject malformed replay inputs instead of guessing: the date goes into
+    // the Polygon URL, and a cutoff that silently fell back to midday would
+    // put a prop-mode decision point somewhere the trader never chose.
+    if (replayDate != null) {
+      const d = /^\d{4}-\d{2}-\d{2}$/.test(replayDate) ? new Date(`${replayDate}T00:00:00Z`) : null
+      if (!d || isNaN(d.getTime()) || yyyymmdd(d) !== replayDate) {
+        return NextResponse.json({ error: 'Invalid date: expected YYYY-MM-DD.' }, { status: 400 })
+      }
+    }
+    if (replayCutoff != null) {
+      if (!replayDate) {
+        return NextResponse.json({ error: 'cutoff needs a date.' }, { status: 400 })
+      }
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(replayCutoff)) {
+        return NextResponse.json({ error: 'Invalid cutoff: expected HH:MM (CT).' }, { status: 400 })
+      }
+    }
 
     const cutoffWindow = windowRange(timeFilter)
 
@@ -179,7 +197,10 @@ export async function GET(request: NextRequest) {
     if (replayDate && replayCutoff) {
       // Replay mode: find the candle whose CT time matches exactly
       const match = marketCandles.find((c) => formatCTHHMM(c.t * 1000) === replayCutoff)
-      cutoffCandle = match ?? marketCandles[Math.floor(marketCandles.length / 2)]
+      if (!match) {
+        return NextResponse.json({ error: `No ${replayCutoff} CT bar on ${historicalDate}.` }, { status: 400 })
+      }
+      cutoffCandle = match
     } else {
       // Random mode: pick a candle in the configured window
       const cutoffCandidates = marketCandles.filter((c) => {
