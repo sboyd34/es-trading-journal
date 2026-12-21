@@ -6,6 +6,10 @@ import toast from 'react-hot-toast'
 import { cn, formatCurrency } from '@/lib/utils'
 import { createClient } from '@/lib/supabase/client'
 import { SYSTEM_SETUPS } from '@/lib/trading-system'
+import {
+  PROP_SIZES, PropSize, PropAccount, newPropAccount, propRules, propContracts,
+  applyPropTrade, propDayOver, propNewDay, drawdownFloor,
+} from '@/lib/prop-replay'
 import { BlindBacktestSession, BlindBacktestTrade } from '@/types'
 import {
   Settings, Play, ChevronRight, Trophy, TrendingUp, TrendingDown,
@@ -34,6 +38,7 @@ interface SessionConfig {
   timeWindowFilter: string
   tradeCount: number
   contractType: 'ES' | 'MES'
+  prop: PropSize | null   // prop-account mode (an Apex eval); null = practice reps
 }
 
 interface ChartData {
@@ -170,6 +175,24 @@ function saveSettings(s: LocalSettings) {
   if (typeof window !== 'undefined') localStorage.setItem('blindBacktestSettings', JSON.stringify(s))
 }
 
+// Prop mode: the next decision point on the same day, 0-12 bars (up to an
+// hour) after fromIdx and no later than 14:30 CT; null ends the day. Same
+// HH:MM format the chart route matches its cutoff against.
+const PROP_LAST_ENTRY_MIN = 14 * 60 + 30
+function ctHHMM(tSec: number): string {
+  return new Date(tSec * 1000).toLocaleTimeString('en-US', {
+    timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit', hour12: false,
+  })
+}
+function laterCutoff(candles: Candle[], fromIdx: number): string | null {
+  const ok: number[] = []
+  for (let i = Math.max(fromIdx, 6); i < candles.length && i <= fromIdx + 12; i++) {
+    const [h, m] = ctHHMM(candles[i].t).split(':').map(Number)
+    if (h * 60 + m <= PROP_LAST_ENTRY_MIN) ok.push(i)
+  }
+  return ok.length ? ctHHMM(candles[ok[Math.floor(Math.random() * ok.length)]].t) : null
+}
+
 function calculateOutcome(
   candles: Candle[],
   fillIdx: number | null,
@@ -238,10 +261,14 @@ export default function BlindBacktestClient() {
     timeWindowFilter: 'All',
     tradeCount: localSettings.defaultTradeCount,
     contractType: localSettings.contractType,
+    prop: null,
   })
   const [tradeIndex, setTradeIndex] = useState(0)
   const [sessionTrades, setSessionTrades] = useState<BlindBacktestTrade[]>([])
   const [savedTradeId, setSavedTradeId] = useState<string | null>(null)
+  // Prop mode: the account, and the size locked in when the trade went live.
+  const [propAccount, setPropAccount] = useState<PropAccount | null>(null)
+  const [propTradeContracts, setPropTradeContracts] = useState(1)
   const [revealSaveFailed, setRevealSaveFailed] = useState(false)
   const revealSaveStarted = useRef(false)
 
@@ -347,12 +374,15 @@ export default function BlindBacktestClient() {
     }
   }, [phase, homeTab, allTradesLoaded, allTradesLoading, loadAllTrades])
 
-  async function loadChart() {
+  // With date + cutoff the route replays that day from that bar: prop mode
+  // continues the same day after a trade instead of jumping to a new one.
+  async function loadChart(at?: { date: string; cutoff: string }) {
     setChartLoading(true)
     setChartError(null)
     setChartData(null)
     try {
       const params = new URLSearchParams({ timeWindowFilter: config.timeWindowFilter })
+      if (at) { params.set('date', at.date); params.set('cutoff', at.cutoff) }
       const res = await fetch(`/api/blind-backtest/chart?${params}`)
       const data = await res.json()
       if (!res.ok) throw new Error(data.error ?? 'Failed to load chart')
@@ -372,14 +402,17 @@ export default function BlindBacktestClient() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          setup_filter: config.setupFilter,
+          // Prop sessions are labelled in setup_filter (no schema change) and
+          // have no planned count: they run until the eval passes or fails.
+          setup_filter: config.prop ? `Prop ${config.prop / 1000}K` : config.setupFilter,
           time_window_filter: config.timeWindowFilter,
-          total_trades_planned: config.tradeCount,
+          total_trades_planned: config.prop ? 0 : config.tradeCount,
         }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error)
       setSessionId(data.session.id)
+      setPropAccount(config.prop ? newPropAccount(config.prop) : null)
       setTradeIndex(0)
       setSessionTrades([])
       setSavedTradeId(null)
@@ -397,6 +430,15 @@ export default function BlindBacktestClient() {
   const formValid = useMemo(() => {
     return Object.values(form).every((v) => v.trim() !== '')
   }, [form])
+
+  // Prop mode: size from the plan budget; 0 contracts = the plan says skip.
+  const propSizing = useMemo(() => {
+    if (!config.prop) return null
+    const stopPts = Math.abs(parseFloat(form.entryPrice) - parseFloat(form.stopPrice))
+    if (!(stopPts > 0)) return null
+    return { ...propContracts(config.prop, stopPts), budget: propRules(config.prop).budget }
+  }, [config.prop, form.entryPrice, form.stopPrice])
+  const propSkip = propSizing != null && propSizing.contracts === 0
 
   // ATR plan check (lib/apex-config.ts ATR_PLAN): stop 1x the 5m ATR, target
   // 2R. Same tolerance as the CLI gatekeeper (stop within 10% of the ATR).
@@ -441,7 +483,7 @@ export default function BlindBacktestClient() {
 
   // Charting → checklist (lock in plan candidate, surface explicit pillar gate)
   const goToChecklist = useCallback(() => {
-    if (!formValid) return
+    if (!formValid || propSkip) return
     setChecklist({
       bias: form.bias,
       setup: form.setup,
@@ -454,7 +496,7 @@ export default function BlindBacktestClient() {
       confidence: form.confidence,
     })
     setPhase('checklist')
-  }, [form, formValid])
+  }, [form, formValid, propSkip])
 
   // Checklist → playback (trade goes live)
   const handleStartPlayback = useCallback(() => {
@@ -466,9 +508,30 @@ export default function BlindBacktestClient() {
       parseFloat(checklist.stopPrice), parseFloat(checklist.targetPrice), checklist.direction))
     setEntryBarIndex(startIdx)
     setReplayIndex(startIdx)
+    setPropTradeContracts(config.prop
+      ? propContracts(config.prop, Math.abs(parseFloat(checklist.entryPrice) - parseFloat(checklist.stopPrice))).contracts
+      : 1)
     setPlaybackPlaying(true)
     setPhase('playback')
-  }, [chartData, checklist])
+  }, [chartData, checklist, config.prop])
+
+  // Reveal a result. In prop mode the P&L is sized and the trade is applied
+  // to the account; an entry that never filled is no trade.
+  const showOutcome = useCallback((result: OutcomeData) => {
+    if (config.prop && propAccount) {
+      const scaled = { ...result, grossPnl: result.grossPnl * propTradeContracts }
+      setOutcome(scaled)
+      if (result.filled) {
+        setPropAccount(applyPropTrade(propAccount, {
+          pnl: scaled.grossPnl, mfePts: result.mfe, maePts: result.mae,
+          contracts: propTradeContracts, outcome: result.outcome,
+        }))
+      }
+    } else {
+      setOutcome(result)
+    }
+    setPhase('reveal')
+  }, [config.prop, propAccount, propTradeContracts])
 
   // Playback → reveal: compute outcome, transition (AI grade is on request)
   const resolveAndReveal = useCallback((finalBarIndex: number) => {
@@ -479,10 +542,8 @@ export default function BlindBacktestClient() {
     const target = parseFloat(checklist.targetPrice)
     const result = calculateOutcome(chartData.fullCandles, fillIdx, entryBarIndex, finalBarIndex,
       entry, stop, target, checklist.direction, config.contractType)
-    setOutcome(result)
-    setPhase('reveal')
-
-  }, [chartData, entryBarIndex, fillIdx, checklist, config.contractType])
+    showOutcome(result)
+  }, [chartData, entryBarIndex, fillIdx, checklist, config.contractType, showOutcome])
 
   // AI grade on request only: each call is a paid Claude API request, so a
   // session of reps no longer bills one per trade whether or not it's read.
@@ -521,11 +582,10 @@ export default function BlindBacktestClient() {
   const handleBail = useCallback(() => {
     if (!chartData) return
     setPlaybackPlaying(false)
-    setOutcome(calculateOutcome(chartData.fullCandles, fillIdx, entryBarIndex, replayIndex,
+    showOutcome(calculateOutcome(chartData.fullCandles, fillIdx, entryBarIndex, replayIndex,
       parseFloat(checklist.entryPrice), parseFloat(checklist.stopPrice), parseFloat(checklist.targetPrice),
       checklist.direction, config.contractType))
-    setPhase('reveal')
-  }, [chartData, fillIdx, entryBarIndex, replayIndex, checklist, config.contractType])
+  }, [chartData, fillIdx, entryBarIndex, replayIndex, checklist, config.contractType, showOutcome])
 
   // Manual step — advance exactly one bar; auto-resolve if it triggers stop/target/end
   const handleStep = useCallback(() => {
@@ -647,6 +707,11 @@ export default function BlindBacktestClient() {
       const newTrades = [...others, graded]
       setSessionTrades(newTrades)
 
+      if (config.prop) {
+        await propAdvance(newTrades, replayIndex + 1)
+        return
+      }
+
       const nextIndex = tradeIndex + 1
       if (nextIndex >= config.tradeCount) {
         // Session complete
@@ -663,6 +728,24 @@ export default function BlindBacktestClient() {
     } finally {
       setSaving(false)
     }
+  }
+
+  // Prop mode: after a trade (fromIdx = the bar after the exit), a skip
+  // (fromIdx = a few bars on) or End day (fromIdx = null). Stays on the same
+  // day while the plan allows, else starts a new day; ends the session when
+  // the eval passes or fails.
+  async function propAdvance(trades: BlindBacktestTrade[], fromIdx: number | null) {
+    if (!propAccount || !chartData) return
+    if (propAccount.status !== 'active') { await finalizeSession(trades); return }
+    const date = chartData.historicalDate
+    const cutoff = fromIdx != null && !propDayOver(propAccount) ? laterCutoff(chartData.fullCandles, fromIdx) : null
+    resetForNextTrade()
+    setPhase('charting')
+    if (cutoff) { await loadChart({ date, cutoff }); return }
+    const next = propNewDay(propAccount)
+    setPropAccount(next)
+    if (next.status === 'passed') { await finalizeSession(trades); return }
+    await loadChart()
   }
 
   function resetForNextTrade() {
@@ -849,6 +932,19 @@ export default function BlindBacktestClient() {
   // ── Render helpers ────────────────────────────────────────────────────────
 
   function ProgressBar() {
+    if (config.prop && propAccount && (phase === 'charting' || phase === 'reveal' || phase === 'grading')) {
+      const r = propRules(propAccount.size)
+      const a = propAccount
+      return (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-400 bg-gray-800/50 border border-gray-700/50 rounded-lg px-3 py-2">
+          <span className="font-semibold text-white">{a.size / 1000}K eval</span>
+          <span>Balance <span className={cn('font-mono font-semibold', a.balance >= a.size ? 'text-emerald-400' : 'text-red-400')}>{formatCurrency(a.balance)}</span></span>
+          <span>Drawdown floor <span className="font-mono text-gray-200">{formatCurrency(drawdownFloor(a))}</span></span>
+          <span>Target <span className="font-mono text-gray-200">{formatCurrency(r.target)}</span></span>
+          <span>Day {a.daysTraded + 1}{r.minDays > 0 && ` (min ${r.minDays})`}: <span className={cn('font-mono', a.day.pnl >= 0 ? 'text-emerald-400' : 'text-red-400')}>{formatCurrency(a.day.pnl)}</span> · {a.day.trades}/{r.maxTrades} trades · {a.day.losers} losers</span>
+        </div>
+      )
+    }
     if (phase === 'charting' || phase === 'reveal' || phase === 'grading') {
       return (
         <div className="flex items-center gap-2 text-sm text-gray-400">
@@ -996,7 +1092,7 @@ export default function BlindBacktestClient() {
                     <div className="text-left">
                       <p className="text-sm text-gray-200">
                         {new Date(s.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                        <span className="ml-2 text-xs text-gray-500">{s.trade_count ?? 0} of {s.total_trades_planned} trades · {s.setup_filter}</span>
+                        <span className="ml-2 text-xs text-gray-500">{s.total_trades_planned > 0 ? `${s.trade_count ?? 0} of ${s.total_trades_planned}` : s.trade_count ?? 0} trades · {s.setup_filter}</span>
                       </p>
                     </div>
                     <div className="flex items-center gap-4 text-xs">
@@ -1119,6 +1215,30 @@ export default function BlindBacktestClient() {
           </div>
 
           <div>
+            <label className="block text-xs font-medium text-gray-400 mb-1.5">Mode</label>
+            <div className="flex flex-wrap gap-2">
+              {([null, ...PROP_SIZES] as (PropSize | null)[]).map((m) => (
+                <button
+                  key={m ?? 'reps'}
+                  onClick={() => setConfig((c) => ({ ...c, prop: m, contractType: m ? 'MES' : c.contractType }))}
+                  className={cn('px-3 py-1.5 rounded-lg text-xs font-medium transition',
+                    config.prop === m ? 'bg-blue-600 text-white' : 'bg-gray-700/60 text-gray-300 hover:bg-gray-700')}
+                >
+                  {m ? `Prop eval ${m / 1000}K` : 'Practice reps'}
+                </button>
+              ))}
+            </div>
+            {config.prop && (
+              <p className="text-xs text-gray-500 mt-1.5">
+                MES, sized to the plan budget. Up to {propRules(config.prop).maxTrades} trades a day on the same replayed day;
+                daily stop ${propRules(config.prop).dailyStop}, target ${propRules(config.prop).dailyTarget};
+                passes at {formatCurrency(propRules(config.prop).target)}, fails at the {formatCurrency(propRules(config.prop).trailingDrawdown)} trailing drawdown.
+              </p>
+            )}
+          </div>
+
+          {!config.prop && (<>
+          <div>
             <label className="block text-xs font-medium text-gray-400 mb-1.5">Number of Trades</label>
             <div className="flex gap-2">
               {[5, 10, 15, 20].map((n) => (
@@ -1149,6 +1269,7 @@ export default function BlindBacktestClient() {
               ))}
             </div>
           </div>
+          </>)}
         </div>
 
         <div className="flex gap-3">
@@ -1192,7 +1313,7 @@ export default function BlindBacktestClient() {
             <AlertCircle className="h-5 w-5 text-red-400 mt-0.5 flex-shrink-0" />
             <div>
               <p className="text-sm text-red-300 font-medium">{chartError}</p>
-              <button onClick={loadChart} className="mt-2 text-xs text-red-400 hover:text-red-300 underline">Retry</button>
+              <button onClick={() => loadChart()} className="mt-2 text-xs text-red-400 hover:text-red-300 underline">Retry</button>
             </div>
           </div>
         )}
@@ -1296,6 +1417,16 @@ export default function BlindBacktestClient() {
                   <p className="text-gray-400">5m ATR still warming up at this cutoff — no plan bracket yet.</p>
                 )}
                 {atrPlanNotes.map((n) => <p key={n} className="text-amber-400">{n}</p>)}
+                {propSizing && (propSkip ? (
+                  <p className="text-red-400 font-semibold">
+                    SKIP — 1 MES risks ${propSizing.riskPerMes.toFixed(0)}, over the ${propSizing.budget} budget. The plan doesn&apos;t take this trade.
+                  </p>
+                ) : (
+                  <p className="text-gray-300">
+                    Size: <span className="font-semibold text-white">{propSizing.contracts} MES</span>
+                    <span className="text-gray-500"> · ${(propSizing.contracts * propSizing.riskPerMes).toFixed(0)} risk of ${propSizing.budget} budget</span>
+                  </p>
+                ))}
               </div>
 
               {/* Direction + Confidence */}
@@ -1331,16 +1462,33 @@ export default function BlindBacktestClient() {
 
               <button
                 onClick={goToChecklist}
-                disabled={!formValid}
+                disabled={!formValid || propSkip}
                 className={cn(
                   'w-full py-3 rounded-xl font-bold text-sm transition flex items-center justify-center gap-2',
-                  formValid
+                  formValid && !propSkip
                     ? 'bg-blue-600 hover:bg-blue-500 text-white'
                     : 'bg-gray-700/50 text-gray-500 cursor-not-allowed',
                 )}
               >
-                {formValid ? 'Review Plan & Go Live →' : 'Complete all fields to continue'}
+                {propSkip ? 'Too big for the budget — skip this one' : formValid ? 'Review Plan & Go Live →' : 'Complete all fields to continue'}
               </button>
+
+              {config.prop && propAccount && (
+                <div className="flex gap-2">
+                  <button onClick={() => chartData && propAdvance(sessionTrades, chartData.cutoffIndex + 3)}
+                    className="flex-1 py-2 rounded-lg text-xs font-semibold bg-gray-700/60 hover:bg-gray-700 text-gray-300">
+                    No trade — skip ahead
+                  </button>
+                  <button onClick={() => propAdvance(sessionTrades, null)}
+                    className="flex-1 py-2 rounded-lg text-xs font-semibold bg-gray-700/60 hover:bg-gray-700 text-gray-300">
+                    End day
+                  </button>
+                  <button onClick={() => finalizeSession(sessionTrades)}
+                    className="px-3 py-2 rounded-lg text-xs font-semibold bg-gray-700/60 hover:bg-gray-700 text-gray-400">
+                    End eval
+                  </button>
+                </div>
+              )}
             </div>
           </>
         )}
@@ -1449,13 +1597,18 @@ export default function BlindBacktestClient() {
             {!outcome.filled && (
               <p className="text-sm text-amber-400">Entry {parseFloat(checklist.entryPrice).toFixed(2)} never traded — no fill, counted as a 0R scratch.</p>
             )}
+            {config.prop && propAccount && (propAccount.status === 'failed' ? (
+              <p className="text-sm font-semibold text-red-400">Eval failed — equity reached the trailing drawdown floor.</p>
+            ) : propDayOver(propAccount) && (
+              <p className="text-sm text-amber-400">Day over: {propDayOver(propAccount)}.</p>
+            ))}
             {revealSaveFailed && (
               <p className="text-sm text-red-400">This trade didn&apos;t save. It will try again when you click Save on the next screen.</p>
             )}
             <div className="flex flex-wrap gap-x-6 gap-y-1 mt-1">
               <span className="text-sm text-gray-400">
                 P&L ≈ <span className={cn('font-bold', outcome.grossPnl >= 0 ? 'text-emerald-400' : 'text-red-400')}>{formatCurrency(outcome.grossPnl)}</span>
-                <span className="text-xs text-gray-500"> (1 {config.contractType}, ES-equivalent of SPY ×{SPY_TO_ES})</span>
+                <span className="text-xs text-gray-500"> ({config.prop ? `${propTradeContracts} MES` : `1 ${config.contractType}`}, ES-equivalent of SPY ×{SPY_TO_ES})</span>
               </span>
               <span className="text-sm text-gray-400">
                 R: <span className={cn('font-bold', outcome.rMultiple >= 0 ? 'text-emerald-400' : 'text-red-400')}>
@@ -1647,7 +1800,9 @@ export default function BlindBacktestClient() {
           disabled={saving}
           className="w-full py-3 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-bold rounded-xl text-sm transition"
         >
-          {saving ? 'Saving…' : tradeIndex + 1 >= config.tradeCount ? 'Save & Complete Session ✓' : `Save & Next Trade (${tradeIndex + 1}/${config.tradeCount})`}
+          {saving ? 'Saving…'
+            : config.prop ? (propAccount?.status === 'failed' ? 'Save & See Result' : propAccount && propDayOver(propAccount) ? 'Save & Next Day' : 'Save & Continue Day')
+            : tradeIndex + 1 >= config.tradeCount ? 'Save & Complete Session ✓' : `Save & Next Trade (${tradeIndex + 1}/${config.tradeCount})`}
         </button>
       </div>
     )
@@ -1663,9 +1818,28 @@ export default function BlindBacktestClient() {
         <div>
           <h2 className="text-xl font-black text-white">Session Complete</h2>
           <p className="text-sm text-gray-400 mt-1">
-            {config.tradeCount} trades · {config.setupFilter} · {config.timeWindowFilter}
+            {config.prop ? `${total} trades · Prop ${config.prop / 1000}K eval` : `${config.tradeCount} trades · ${config.setupFilter} · ${config.timeWindowFilter}`}
           </p>
         </div>
+
+        {config.prop && propAccount && (
+          <div className={cn('rounded-xl border p-4',
+            propAccount.status === 'passed' ? 'bg-emerald-900/20 border-emerald-700/50'
+              : propAccount.status === 'failed' ? 'bg-red-900/20 border-red-700/50' : 'bg-gray-800/50 border-gray-700/50')}>
+            <p className={cn('text-lg font-black',
+              propAccount.status === 'passed' ? 'text-emerald-400' : propAccount.status === 'failed' ? 'text-red-400' : 'text-gray-200')}>
+              {propAccount.status === 'passed' ? 'Eval passed' : propAccount.status === 'failed' ? 'Eval failed — drawdown breached' : 'Eval ended early'}
+            </p>
+            <p className="text-sm text-gray-400 mt-1">
+              {[
+                `Final balance ${formatCurrency(propAccount.balance)} (${formatCurrency(propAccount.balance - propAccount.size)})`,
+                `target ${formatCurrency(propRules(propAccount.size).target)}`,
+                `drawdown floor ${formatCurrency(drawdownFloor(propAccount))}`,
+                `${propAccount.daysTraded + (propAccount.day.trades > 0 && propAccount.status !== 'passed' ? 1 : 0)} days traded`,
+              ].join(' · ')}
+            </p>
+          </div>
+        )}
 
         {/* Summary stats grid */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
