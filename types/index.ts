@@ -295,6 +295,7 @@ export interface BlindBacktestSession {
   setup_filter: string
   time_window_filter: string
   total_trades_planned: number
+  trade_count?: number  // saved trades, from GET /api/blind-backtest/sessions
   wins: number
   losses: number
   scratches: number

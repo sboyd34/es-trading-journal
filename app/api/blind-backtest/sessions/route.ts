@@ -12,13 +12,35 @@ export async function GET() {
 
     const { data, error } = await supabase
       .from('blind_backtest_sessions')
-      .select('*')
+      .select('*, blind_backtest_trades(outcome, r_multiple)')
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
-      .limit(20)
+      .limit(100)
 
     if (error) throw error
-    return NextResponse.json({ sessions: data ?? [] })
+
+    // Stats come from the saved trades, not the counts written when a session
+    // is completed, so an unfinished session shows its real record. Sessions
+    // with no saved trade are left out (begun, then abandoned before a rep).
+    type Row = { blind_backtest_trades: { outcome: string | null; r_multiple: number | null }[] | null }
+    const sessions = (data ?? [])
+      .map((row: Row & Record<string, unknown>) => {
+        const { blind_backtest_trades: trades, ...session } = row
+        const list = trades ?? []
+        const rs = list.map((t) => t.r_multiple).filter((r): r is number => r != null)
+        return {
+          ...session,
+          trade_count: list.length,
+          wins:      list.filter((t) => t.outcome === 'WIN').length,
+          losses:    list.filter((t) => t.outcome === 'LOSS').length,
+          scratches: list.filter((t) => t.outcome === 'SCRATCH').length,
+          avg_r_multiple: rs.length ? rs.reduce((a, r) => a + r, 0) / rs.length : null,
+        }
+      })
+      .filter((s) => s.trade_count > 0)
+      .slice(0, 20)
+
+    return NextResponse.json({ sessions })
   } catch (err) {
     console.error('blind sessions GET error:', err)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

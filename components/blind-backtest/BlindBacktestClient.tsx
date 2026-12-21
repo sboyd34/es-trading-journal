@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import dynamic from 'next/dynamic'
 import toast from 'react-hot-toast'
 import { cn, formatCurrency } from '@/lib/utils'
@@ -241,6 +241,9 @@ export default function BlindBacktestClient() {
   })
   const [tradeIndex, setTradeIndex] = useState(0)
   const [sessionTrades, setSessionTrades] = useState<BlindBacktestTrade[]>([])
+  const [savedTradeId, setSavedTradeId] = useState<string | null>(null)
+  const [revealSaveFailed, setRevealSaveFailed] = useState(false)
+  const revealSaveStarted = useRef(false)
 
   // Charting phase
   const [chartData, setChartData] = useState<ChartData | null>(null)
@@ -379,6 +382,9 @@ export default function BlindBacktestClient() {
       setSessionId(data.session.id)
       setTradeIndex(0)
       setSessionTrades([])
+      setSavedTradeId(null)
+      setRevealSaveFailed(false)
+      revealSaveStarted.current = false
       setPhase('charting')
       await loadChart()
     } catch (err) {
@@ -558,56 +564,87 @@ export default function BlindBacktestClient() {
 
   // ── Save trade + advance (grading → charting or complete) ─────────────────
 
+  // The trade is saved the moment its result is final (the reveal), so a rep
+  // survives leaving or reloading before the grade screen. Before this, the
+  // only write was "Save & Next", and no practice trade was ever saved.
+  const saveTradeCore = useCallback(async (): Promise<BlindBacktestTrade> => {
+    if (!chartData || !outcome || !sessionId) throw new Error('Nothing to save')
+    const entry = parseFloat(form.entryPrice)
+    const stop  = parseFloat(form.stopPrice)
+    const target = parseFloat(form.targetPrice)
+    const res = await fetch('/api/blind-backtest/trades', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id:        sessionId,
+        historical_date:   chartData.historicalDate,
+        instrument:        config.contractType,
+        contract_type:     config.contractType,
+        chart_cutoff_time: chartData.cutoffTimeCT,
+        trade_bias:        form.bias,
+        trade_setup:       form.setup,
+        trade_trigger:     form.trigger,
+        trade_location:    form.location,
+        trade_risk:        form.risk,
+        entry_price:       entry,
+        stop_price:        stop,
+        target_price:      target,
+        direction:         form.direction,
+        confidence:        parseInt(form.confidence),
+        outcome:           outcome.outcome,
+        gross_pnl:         outcome.grossPnl,
+        r_multiple:        outcome.rMultiple,
+        mfe:               outcome.mfe,
+        mae:               outcome.mae,
+        bars_held:         replayIndex - entryBarIndex,
+        entry_bar_index:   entryBarIndex,
+        playback_mode:     'B',
+      }),
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error ?? 'Save failed')
+    const trade = data.trade as BlindBacktestTrade
+    setSavedTradeId(trade.id)
+    setSessionTrades((prev) => [...prev, trade])
+    return trade
+  }, [chartData, outcome, sessionId, form, config.contractType, replayIndex, entryBarIndex])
+
+  useEffect(() => {
+    if (phase !== 'reveal' || !outcome || revealSaveStarted.current) return
+    revealSaveStarted.current = true
+    setRevealSaveFailed(false)
+    saveTradeCore().catch(() => setRevealSaveFailed(true))
+  }, [phase, outcome, saveTradeCore])
+
+  // ── Grade screen: add the grading to the saved trade, then advance ────────
+
   async function handleSaveAndNext() {
     if (!chartData || !outcome || !sessionId) return
     setSaving(true)
     try {
-      const entry = parseFloat(form.entryPrice)
-      const stop  = parseFloat(form.stopPrice)
-      const target = parseFloat(form.targetPrice)
-
-      const res = await fetch('/api/blind-backtest/trades', {
-        method: 'POST',
+      // If the save at the reveal failed, make it now.
+      const id = savedTradeId ?? (await saveTradeCore()).id
+      const res = await fetch(`/api/blind-backtest/trades/${id}`, {
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          session_id:        sessionId,
-          historical_date:   chartData.historicalDate,
-          instrument:        config.contractType,
-          contract_type:     config.contractType,
-          chart_cutoff_time: chartData.cutoffTimeCT,
-          trade_bias:        form.bias,
-          trade_setup:       form.setup,
-          trade_trigger:     form.trigger,
-          trade_location:    form.location,
-          trade_risk:        form.risk,
-          entry_price:       entry,
-          stop_price:        stop,
-          target_price:      target,
-          direction:         form.direction,
-          confidence:        parseInt(form.confidence),
-          outcome:           outcome.outcome,
-          gross_pnl:         outcome.grossPnl,
-          r_multiple:        outcome.rMultiple,
-          mfe:               outcome.mfe,
-          mae:               outcome.mae,
-          ai_grade:          aiGrade?.grade ?? null,
-          ai_feedback:       aiGrade ? `${aiGrade.well} ${aiGrade.improve}` : null,
-          self_grade:        selfGrade || null,
-          mood:              gradeMood || null,
-          notes:             gradeNotes || null,
-          reflection:        gradeReflection || null,
-          chart_url:         gradeChartUrl ? gradeChartUrl.split('?')[0] : null,
-          mistake_type:      mistakeType || null,
-          mistake_other:     mistakeType === 'Other' ? (mistakeOther || null) : null,
-          bars_held:         replayIndex - entryBarIndex,
-          entry_bar_index:   entryBarIndex,
-          playback_mode:     'B',
+          ai_grade:      aiGrade?.grade ?? null,
+          ai_feedback:   aiGrade ? `${aiGrade.well} ${aiGrade.improve}` : null,
+          self_grade:    selfGrade || null,
+          mood:          gradeMood || null,
+          notes:         gradeNotes || null,
+          reflection:    gradeReflection || null,
+          chart_url:     gradeChartUrl ? gradeChartUrl.split('?')[0] : null,
+          mistake_type:  mistakeType || null,
+          mistake_other: mistakeType === 'Other' ? (mistakeOther || null) : null,
         }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error)
 
-      const newTrades = [...sessionTrades, data.trade as BlindBacktestTrade]
+      const graded = data.trade as BlindBacktestTrade
+      const others = sessionTrades.filter((t) => t.id !== graded.id)
+      const newTrades = [...others, graded]
       setSessionTrades(newTrades)
 
       const nextIndex = tradeIndex + 1
@@ -630,6 +667,9 @@ export default function BlindBacktestClient() {
 
   function resetForNextTrade() {
     setForm(EMPTY_FORM)
+    setSavedTradeId(null)
+    setRevealSaveFailed(false)
+    revealSaveStarted.current = false
     setOutcome(null)
     setAiGrade(null)
     setAiGradeFailed(false)
@@ -956,7 +996,7 @@ export default function BlindBacktestClient() {
                     <div className="text-left">
                       <p className="text-sm text-gray-200">
                         {new Date(s.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                        <span className="ml-2 text-xs text-gray-500">{s.total_trades_planned} trades · {s.setup_filter}</span>
+                        <span className="ml-2 text-xs text-gray-500">{s.trade_count ?? 0} of {s.total_trades_planned} trades · {s.setup_filter}</span>
                       </p>
                     </div>
                     <div className="flex items-center gap-4 text-xs">
@@ -1408,6 +1448,9 @@ export default function BlindBacktestClient() {
             </p>
             {!outcome.filled && (
               <p className="text-sm text-amber-400">Entry {parseFloat(checklist.entryPrice).toFixed(2)} never traded — no fill, counted as a 0R scratch.</p>
+            )}
+            {revealSaveFailed && (
+              <p className="text-sm text-red-400">This trade didn&apos;t save. It will try again when you click Save on the next screen.</p>
             )}
             <div className="flex flex-wrap gap-x-6 gap-y-1 mt-1">
               <span className="text-sm text-gray-400">

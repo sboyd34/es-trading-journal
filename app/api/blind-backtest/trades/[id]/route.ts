@@ -15,7 +15,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     const { id } = params
     const body = await request.json()
 
-    const allowedFields = ['chart_url', 'notes', 'reflection', 'mood', 'self_grade']
+    // The replay saves the trade at the reveal, then the grade screen adds these.
+    const allowedFields = [
+      'chart_url', 'notes', 'reflection', 'mood', 'self_grade',
+      'ai_grade', 'ai_feedback', 'mistake_type', 'mistake_other',
+    ]
     const updateData: Record<string, unknown> = {}
     for (const f of allowedFields) if (f in body) updateData[f] = body[f]
 
